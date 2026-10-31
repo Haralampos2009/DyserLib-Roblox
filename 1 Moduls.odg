@@ -2293,27 +2293,29 @@ end)
 -- ===================== MAXIMIZE (removed) =====================
 
 -- ===================== DRAG =====================
-local dragging,dragStart,startPosAbs=false,nil,nil
+-- окно двигается так, чтобы точка, за которую схватили топбар, оставалась под курсором
+local dragging, dragOffset = false, Vector2.zero
+local function mousePos() return UserInputService:GetMouseLocation() end
 table.insert(scriptConnections,topBar.InputBegan:Connect(function(i)
-    if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging=true; dragStart=i.Position; startPosAbs=window.AbsolutePosition end
+    if i.UserInputType==Enum.UserInputType.MouseButton1 then
+        dragging=true
+        -- смещение курсора относительно левого верхнего угла окна в момент нажатия
+        dragOffset = mousePos() - window.AbsolutePosition
+    end
 end))
 table.insert(scriptConnections,topBar.InputEnded:Connect(function(i)
     if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end
 end))
 table.insert(scriptConnections,UserInputService.InputChanged:Connect(function(i)
-    if i.UserInputType==Enum.UserInputType.MouseMovement then
-        if dragging and dragStart then
-            local d=i.Position-dragStart
-            local newX = startPosAbs.X+d.X
-            local newY = startPosAbs.Y+d.Y
-            -- не даём перетащить окно за пределы экрана (особенно вверх,
-            -- чтобы топбар с кнопками не улетал за видимую область)
-            local screenSize = screenGui.AbsoluteSize
-            local winSize = window.AbsoluteSize
-            newX = math.clamp(newX, 0, math.max(0, screenSize.X - winSize.X))
-            newY = math.clamp(newY, 0, math.max(0, screenSize.Y - winSize.Y))
-            window.Position=UDim2.fromOffset(newX,newY)
-        end
+    if i.UserInputType==Enum.UserInputType.MouseMovement and dragging then
+        local target = mousePos() - dragOffset
+        -- ограничиваем только так, чтобы топбар (с кнопками) не ушёл за экран;
+        -- само окно может частично выходить за нижний/боковые края
+        local screenSize = screenGui.AbsoluteSize
+        local winSize = window.AbsoluteSize
+        local x = math.clamp(target.X, -winSize.X + 120, screenSize.X - 120)
+        local y = math.clamp(target.Y, 0, screenSize.Y - 34)
+        window.Position = UDim2.fromOffset(x, y)
     end
 end))
 
