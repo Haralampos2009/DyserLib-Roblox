@@ -19,7 +19,7 @@ local function print(...) if verbose() then rawPrint(...) end end
 local function warn(...) if verbose() then rawWarn(...) end end
 
 -- The link of the second module. The file name in the link is URL-encoded: "Moduls%20Two%20D.txt" is "Moduls Two D.txt".
-local SECOND_URL = "https://raw.githubusercontent.com/Haralampos2009/DyserLib-Roblox/refs/heads/main/Moduls%20Two%20D.txt"
+local SECOND_URL = "https://raw.githubusercontent.com/Haralampos2009/DyserLib-Roblox/refs/heads/main/Moduls%20Two%20D.lua"
 
 -- ── 1. Load the second module ──────────────────────────────────────────
 -- Every step is checked on its own (the messages appear in the console when Console Output is on).
