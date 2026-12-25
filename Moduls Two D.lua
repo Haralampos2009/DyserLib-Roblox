@@ -43,7 +43,7 @@ end
 -- is the file "First Models.txt".
 local BASE = "https://raw.githubusercontent.com/Haralampos2009/DyserLib-Roblox/refs/heads/main/"
 local VERSIONS = {
-    { name = "Moduls First D", url = BASE .. "Moduls%20First%20D.txt" },
+    { name = "Moduls First D", url = BASE .. "Moduls%20First%20D.lua" },
 }
 
 -- ── 1. Load the library ────────────────────────────────────────────────
