@@ -1311,30 +1311,208 @@ safe("History tab", function()
 end)
 
 -- ── Cursor tab ─────────────────────────────────────────────────────────
--- Settings of the custom cursor. The cursor itself is drawn by the library; UI.cur is its shared state table.
+-- Cursor settings + an optional independent overlay, so the cursor can stay visible
+-- across the whole game screen even while the main menu ScreenGui is disabled.
 safe("Cursor tab", function()
     local cur = UI.cur
     local Cursor = Window:AddRightTab("Cursor", { Order = 50 })
+    local RunService = game:GetService("RunService")
+    local Players = game:GetService("Players")
+    local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+    local overlayName = "DyserCursorOverlay"
+    local cursorOverlay
+    local alwaysOn = cur.alwaysOn ~= false
+    local styleName = cur.styleName or "Cyber"
+
+    -- Additional glyph used by the Star preset. It belongs to the existing cursor frame,
+    -- so all cursor styles share the same position and cleanup lifecycle.
+    local star = cur.frame:FindFirstChild("DyserCursorStar")
+    if not star then
+        star = Instance.new("TextLabel")
+        star.Name = "DyserCursorStar"
+        star.BackgroundTransparency = 1
+        star.Size = UDim2.fromOffset(28, 28)
+        star.AnchorPoint = Vector2.new(.5, .5)
+        star.Position = UDim2.fromOffset(0, 0)
+        star.Font = Enum.Font.GothamBold
+        star.Text = "✦"
+        star.TextSize = 25
+        star.TextColor3 = COLORS.accent
+        star.TextStrokeTransparency = .25
+        star.ZIndex = 10000
+        star.Visible = false
+        star.Parent = cur.frame
+    end
+
+    local function applyStyle(name)
+        styleName = name
+        cur.styleName = name
+        local isStar = name == "Star"
+        local isDot = name == "Minimal Dot"
+        local isCross = name == "Crosshair"
+        local isDiamond = name == "Diamond"
+        local isRing = name == "Neon Ring"
+        local isCyber = name == "Cyber"
+
+        star.Visible = isStar
+        cur.glow.Visible = not isStar and not isDot
+        cur.ring.Visible = not isStar and not isDot and not isCross
+        cur.dot.Visible = not isStar and not isCross
+        cur.ch.Visible = isCross or isCyber
+        cur.cv.Visible = isCross or isCyber
+        cur.stroke.Thickness = (isDiamond and 2) or (isRing and 2.5) or 1.5
+        cur.ring.BackgroundTransparency = 1
+        local round = (isDiamond or isStar) and 0 or 1
+        local ringCorner = cur.ring:FindFirstChildOfClass("UICorner")
+        if ringCorner then ringCorner.CornerRadius = UDim.new(round, 0) end
+        cur.ring.Rotation = isDiamond and 45 or cur.angle
+        cur.ch.Rotation = isDiamond and 45 or cur.angle
+        cur.cv.Rotation = isDiamond and 135 or cur.angle
+        if isDiamond then
+            cur.ring.Size = UDim2.fromOffset(19, 19)
+            cur.glow.Size = UDim2.fromOffset(38, 38)
+        elseif isRing then
+            cur.ring.Size = UDim2.fromOffset(28, 28)
+            cur.glow.Size = UDim2.fromOffset(48, 48)
+        elseif isDot then
+            cur.dot.Size = UDim2.fromOffset(6, 6)
+        elseif isStar then
+            star.TextSize = 25
+        end
+    end
+
+    local function ensureOverlay()
+        if cursorOverlay and cursorOverlay.Parent then return cursorOverlay end
+        local old = playerGui:FindFirstChild(overlayName)
+        if old then old:Destroy() end
+        cursorOverlay = Instance.new("ScreenGui")
+        cursorOverlay.Name = overlayName
+        cursorOverlay.IgnoreGuiInset = true
+        cursorOverlay.ResetOnSpawn = false
+        cursorOverlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        cursorOverlay.DisplayOrder = 2147483647
+        cursorOverlay.Parent = playerGui
+        cur.frame.Parent = cursorOverlay
+        return cursorOverlay
+    end
+
+    local function setAlwaysOn(value)
+        alwaysOn = value == true
+        cur.alwaysOn = alwaysOn
+        if alwaysOn then
+            ensureOverlay()
+        else
+            -- Reparent the cursor frame BEFORE destroying its old ScreenGui;
+            -- destroying the parent first would also destroy the cursor frame.
+            cur.frame.Parent = screenGui
+            if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
+            cur.frame.Visible = false
+            cur.inside = false
+            UserInputService.MouseIconEnabled = true
+        end
+    end
+
+    -- Independent render loop: the original library loop only draws inside MenuWindow.
+    -- This loop runs after it and keeps the same cursor frame at the real mouse position.
+    if not cur.persistentLoopStarted then
+        cur.persistentLoopStarted = true
+        local focused = true
+        gconnect(UserInputService.WindowFocused, function() focused = true end)
+        gconnect(UserInputService.WindowFocusReleased, function()
+            focused = false
+            cur.frame.Visible = false
+            UserInputService.MouseIconEnabled = true
+        end)
+        gconnect(RunService.RenderStepped, function(dt)
+            if not cur.alwaysOn then return end
+            if not cur.enabled or not focused or (UserInputService.TouchEnabled and not UserInputService.MouseEnabled) then
+                cur.frame.Visible = false
+                UserInputService.MouseIconEnabled = true
+                return
+            end
+            local ok, mousePos = pcall(function() return UserInputService:GetMouseLocation() end)
+            if not ok or not mousePos then return end
+            if not cursorOverlay or not cursorOverlay.Parent then ensureOverlay() end
+            cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
+            cur.frame.Visible = true
+            UserInputService.MouseIconEnabled = false
+
+            -- The first module animates these while its menu is open. Continue the same
+            -- effects while it is hidden, without doubling their speed while it is open.
+            if not screenGui.Enabled then
+                if cur.spinEnabled then
+                    cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
+                    if styleName ~= "Diamond" then
+                        cur.ring.Rotation = cur.angle
+                        cur.ch.Rotation = cur.angle
+                        cur.cv.Rotation = cur.angle
+                    end
+                end
+                if cur.rainbow then
+                    cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
+                    local c = Color3.fromHSV(cur.rainbowHue, 1, 1)
+                    cur.glow.BackgroundColor3 = c
+                    cur.dot.BackgroundColor3 = c
+                    cur.ch.BackgroundColor3 = c
+                    cur.cv.BackgroundColor3 = c
+                    cur.stroke.Color = c
+                    star.TextColor3 = c
+                end
+            end
+        end)
+    end
+
+    -- Destroy the independent overlay when the main menu is actually unloaded.
+    screenGui.Destroying:Connect(function()
+        if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
+        UserInputService.MouseIconEnabled = true
+    end)
 
     Cursor:AddSection("Cursor")
-    Cursor:AddToggle({ Text = "Enable Cursor", Default = true, Callback = function(v)
+    Cursor:AddToggle({ Text = "Enable Cursor", Default = cur.enabled ~= false, Callback = function(v)
         cur.enabled = v
         if not v then
             cur.frame.Visible = false
             UserInputService.MouseIconEnabled = true
             cur.inside = false
+        elseif cur.alwaysOn then
+            ensureOverlay()
         end
     end })
-    Cursor:AddToggle({ Text = "Spin", Callback = function(v)
+    Cursor:AddToggle({ Text = "Always On (Whole Screen)", Default = alwaysOn, Callback = setAlwaysOn })
+    Cursor:AddDropdown({ Text = "Cursor Style", Default = 1,
+        Options = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star" },
+        Callback = function(i)
+            local names = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star" }
+            applyStyle(names[i] or "Cyber")
+        end })
+    Cursor:AddDropdown({ Text = "Color Preset", Default = 1,
+        Options = { "DYSER Green", "Ice Blue", "Purple", "Crimson", "Gold", "White" },
+        Callback = function(i)
+            local colors = {
+                Color3.fromRGB(65, 255, 135), Color3.fromRGB(75, 205, 255),
+                Color3.fromRGB(180, 105, 255), Color3.fromRGB(255, 70, 95),
+                Color3.fromRGB(255, 195, 65), Color3.fromRGB(245, 248, 255),
+            }
+            local c = colors[i] or COLORS.accent
+            cur.rainbow = false
+            cur.glow.BackgroundColor3 = c
+            cur.dot.BackgroundColor3 = c
+            cur.ch.BackgroundColor3 = c
+            cur.cv.BackgroundColor3 = c
+            cur.stroke.Color = c
+            star.TextColor3 = c
+        end })
+    Cursor:AddToggle({ Text = "Spin", Default = cur.spinEnabled, Callback = function(v)
         cur.spinEnabled = v
         if not v then
             cur.angle = 0
             cur.ring.Rotation = 0
-            cur.ch.Rotation  = 0
-            cur.cv.Rotation  = 0
+            cur.ch.Rotation = 0
+            cur.cv.Rotation = 0
+            applyStyle(styleName)
         end
     end })
-    -- slider callbacks receive a number from 0 to 1 (see the note above), so each one converts it to its own range
     Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a) cur.spinSpeed = a * 360 end })
     Cursor:AddSlider({ Text = "Glow Size", Min = 0, Max = 100, Default = 44, Callback = function(a)
         local s = math.floor(a * 100 + 0.5)
@@ -1355,7 +1533,7 @@ safe("Cursor tab", function()
     end })
     Cursor:AddSlider({ Text = "Glow Alpha", Min = 0, Max = 100, Default = 80, Callback = function(a) cur.glow.BackgroundTransparency = a end })
     Cursor:AddSlider({ Text = "Ring Alpha", Min = 0, Max = 100, Default = 0, Callback = function(a) cur.stroke.Transparency = a end })
-    Cursor:AddToggle({ Text = "Rainbow", Callback = function(v) cur.rainbow = v end })
+    Cursor:AddToggle({ Text = "Rainbow", Default = cur.rainbow, Callback = function(v) cur.rainbow = v end })
     Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a) cur.rainbowSpeed = a * 2.0 end })
     Cursor:AddColorPicker({ Text = "Cursor Color", Default = COLORS.accent, Callback = function(c)
         if cur.rainbow then return end
@@ -1364,7 +1542,11 @@ safe("Cursor tab", function()
         cur.ch.BackgroundColor3 = c
         cur.cv.BackgroundColor3 = c
         cur.stroke.Color = c
+        star.TextColor3 = c
     end })
+
+    applyStyle(styleName)
+    if alwaysOn then setAlwaysOn(true) end
 end)
 
 -- ── Slider typing (every slider in the menu) ───────────────────────────
