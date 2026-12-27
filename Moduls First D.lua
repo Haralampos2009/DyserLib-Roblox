@@ -672,68 +672,68 @@ local function cursorPulse()
 end
 
 table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
-    -- Full-screen cursor mode is controlled by Module 2; avoid two loops fighting over visibility.
+    -- Module 2 owns full-screen mode. In hover mode this loop is the single
+    -- authority for hit-testing and system mouse visibility.
     if cur.alwaysOn then return end
-    if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
-        if cur.inside then
-            cur.inside = false
-            cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
-        end
+
+    local mouseAvailable = UserInputService.MouseEnabled
+        and not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
+    local menuAvailable = screenGui.Enabled and window.Visible and window.Parent ~= nil
+        and cur.enabled ~= false
+
+    if not mouseAvailable or not menuAvailable then
+        cur.inside = false
+        cur.frame.Visible = false
+        UserInputService.MouseIconEnabled = true
         return
     end
 
-    if not cur.enabled then return end
-    if not screenGui.Enabled then
-        if cur.inside then
-            cur.inside = false
-            cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
-        end
+    local ok, mp = pcall(function()
+        return UserInputService:GetMouseLocation()
+    end)
+    if not ok or not mp then
+        cur.inside = false
+        cur.frame.Visible = false
+        UserInputService.MouseIconEnabled = true
         return
     end
 
-    local ok,mp = pcall(function() return UserInputService:GetMouseLocation() end)
-    if not ok then return end
+    -- AbsolutePosition is measured in GUI coordinates. Account for the top
+    -- inset consistently so the hitbox still works after closing/reopening.
     local inset = game:GetService("GuiService"):GetGuiInset()
-    local wx = window.AbsolutePosition.X
-    local wy = window.AbsolutePosition.Y + inset.Y
-    local ww = window.AbsoluteSize.X
-    local wh = window.AbsoluteSize.Y
-    local activeH = isMin and SIZES.topBar or wh
-    
-    local inside = window.Visible and screenGui.Enabled
-        and mp.X >= wx and mp.X <= wx+ww
-        and mp.Y >= wy and mp.Y <= wy+activeH
+    local wx, wy = window.AbsolutePosition.X, window.AbsolutePosition.Y + inset.Y
+    local ww, wh = window.AbsoluteSize.X, window.AbsoluteSize.Y
+    local activeH = isMin and math.max(SIZES.topBar, 30) or wh
+    local inside = window.Visible
+        and mp.X >= wx and mp.X <= wx + ww
+        and mp.Y >= wy and mp.Y <= wy + activeH
 
     if inside then
+        cur.frame.Parent = screenGui
         cur.frame.Position = UDim2.fromOffset(mp.X, mp.Y)
-        if not cur.frame.Visible then cur.frame.Visible = true end
-        if not cur.inside then
-            cur.inside = true
-            UserInputService.MouseIconEnabled = false
-        end
+        cur.frame.Visible = true
+        cur.inside = true
+        UserInputService.MouseIconEnabled = false
+
         if cur.spinEnabled then
-            cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
+            cur.angle = ((cur.angle or 0) + (cur.spinSpeed or 43200) * dt) % 360
             cur.ring.Rotation = cur.angle
-            cur.ch.Rotation  = cur.angle
-            cur.cv.Rotation  = cur.angle
+            cur.ch.Rotation = cur.angle
+            cur.cv.Rotation = cur.angle
         end
         if cur.rainbow then
-            cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
+            cur.rainbowHue = ((cur.rainbowHue or 0) + dt * (cur.rainbowSpeed or 0.4)) % 1
             local c = Color3.fromHSV(cur.rainbowHue, 1, 1)
             cur.glow.BackgroundColor3 = c
-            cur.dot.BackgroundColor3  = c
-            cur.ch.BackgroundColor3   = c
-            cur.cv.BackgroundColor3   = c
-            cur.stroke.Color          = c
+            cur.dot.BackgroundColor3 = c
+            cur.ch.BackgroundColor3 = c
+            cur.cv.BackgroundColor3 = c
+            cur.stroke.Color = c
         end
     else
-        if cur.inside then
-            cur.inside = false
-            cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
-        end
+        cur.inside = false
+        cur.frame.Visible = false
+        UserInputService.MouseIconEnabled = true
     end
 end))
 
