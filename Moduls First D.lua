@@ -672,9 +672,8 @@ local function cursorPulse()
 end
 
 table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
-    -- Module 2 owns full-screen mode. In hover mode this loop is the single
-    -- authority for hit-testing and system mouse visibility.
-    if cur.alwaysOn then return end
+    -- This frame is the MENU cursor only. Module 2 draws a separate
+    -- full-screen cursor outside the menu; both are controlled by cur.enabled.
 
     local mouseAvailable = UserInputService.MouseEnabled
         and not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
@@ -684,7 +683,7 @@ table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
     if not mouseAvailable or not menuAvailable then
         cur.inside = false
         cur.frame.Visible = false
-        UserInputService.MouseIconEnabled = true
+        -- Module 2 decides whether the system cursor is hidden outside the menu.
         return
     end
 
@@ -694,14 +693,13 @@ table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
     if not ok or not mp then
         cur.inside = false
         cur.frame.Visible = false
-        UserInputService.MouseIconEnabled = true
         return
     end
 
     -- AbsolutePosition is measured in GUI coordinates. Account for the top
     -- inset consistently so the hitbox still works after closing/reopening.
-    local inset = game:GetService("GuiService"):GetGuiInset()
-    local wx, wy = window.AbsolutePosition.X, window.AbsolutePosition.Y + inset.Y
+    -- Both ScreenGuis use IgnoreGuiInset=true, so use the same raw screen coordinates.
+    local wx, wy = window.AbsolutePosition.X, window.AbsolutePosition.Y
     local ww, wh = window.AbsoluteSize.X, window.AbsoluteSize.Y
     local activeH = isMin and math.max(SIZES.topBar, 30) or wh
     local inside = window.Visible
