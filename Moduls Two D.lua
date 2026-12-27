@@ -1311,8 +1311,8 @@ safe("History tab", function()
 end)
 
 -- ── Cursor tab ─────────────────────────────────────────────────────────
--- Textured geometric cursor skins. Module 1 owns hover-only tracking;
--- this module owns full-screen tracking and the visual skin.
+-- Animated cursor system. Module 2 owns visuals, tracking, menu detection and all animations;
+-- Module 1 only exposes hover/click state signals.
 safe("Cursor tab", function()
     local cur = UI.cur
     local Cursor = Window:AddRightTab("Cursor", { Order = 50 })
@@ -1323,6 +1323,49 @@ safe("Cursor tab", function()
     local overlayName = "DyserCursorOverlay"
     local cursorOverlay
     local screenCursor
+
+    -- Module 2 owns every cursor visual. Module 1 only supplies the shared state table.
+    if cur.frame then pcall(function() cur.frame:Destroy() end) end
+    cur.frame = Instance.new("Frame")
+    cur.frame.Name = "DyserMenuCursor"
+    cur.frame.Size = UDim2.fromOffset(1, 1)
+    cur.frame.BackgroundTransparency = 1
+    cur.frame.BorderSizePixel = 0
+    cur.frame.ZIndex = 9999
+    cur.frame.Visible = false
+    cur.frame.Active = false
+    cur.frame.Parent = screenGui
+
+    local function makeCursorPart(name, size, z, color)
+        local part = Instance.new("Frame")
+        part.Name = name
+        part.AnchorPoint = Vector2.new(0.5, 0.5)
+        part.Position = UDim2.fromOffset(0, 0)
+        part.Size = UDim2.fromOffset(size, size)
+        part.BackgroundColor3 = color or COLORS.accent
+        part.BorderSizePixel = 0
+        part.ZIndex = z
+        part.Parent = cur.frame
+        return part
+    end
+    cur.glow = makeCursorPart("Glow", 46, 9997)
+    cur.glow.BackgroundTransparency = 0.78
+    Instance.new("UICorner", cur.glow).CornerRadius = UDim.new(1, 0)
+    cur.ring = makeCursorPart("Ring", 24, 9998)
+    cur.ring.BackgroundTransparency = 1
+    Instance.new("UICorner", cur.ring).CornerRadius = UDim.new(1, 0)
+    cur.stroke = Instance.new("UIStroke")
+    cur.stroke.Thickness = 1.8
+    cur.stroke.Color = COLORS.accent
+    cur.stroke.Parent = cur.ring
+    cur.dot = makeCursorPart("Core", 5, 10002)
+    Instance.new("UICorner", cur.dot).CornerRadius = UDim.new(1, 0)
+    cur.ch = makeCursorPart("CrossHorizontal", 18, 9999)
+    cur.ch.Size = UDim2.fromOffset(18, 1.5)
+    Instance.new("UICorner", cur.ch).CornerRadius = UDim.new(1, 0)
+    cur.cv = makeCursorPart("CrossVertical", 1.5, 9999)
+    cur.cv.Size = UDim2.fromOffset(1.5, 18)
+    Instance.new("UICorner", cur.cv).CornerRadius = UDim.new(1, 0)
 
     -- Remove any previous experimental glyph/skin nodes before rebuilding.
     for _, child in ipairs(cur.frame:GetChildren()) do
@@ -1423,64 +1466,43 @@ safe("Cursor tab", function()
         diamonds[i] = d
     end
 
-    -- Real uploaded texture atlas: one 4x2 sheet contains eight separate cursor skins.
-    -- Replace the asset id after uploading the supplied PNG to Roblox.
-    local CURSOR_TEXTURE = "rbxassetid://PASTE_UPLOADED_IMAGE_ID_HERE"
-    local textureImage = Instance.new("ImageLabel")
-    textureImage.Name = "DyserCursorTexture"
-    textureImage.AnchorPoint = Vector2.new(0.5, 0.5)
-    textureImage.Position = UDim2.fromScale(0.5, 0.5)
-    textureImage.Size = UDim2.fromOffset(54, 54)
-    textureImage.BackgroundTransparency = 1
-    textureImage.BorderSizePixel = 0
-    textureImage.Image = CURSOR_TEXTURE
-    textureImage.ImageTransparency = 0
-    textureImage.ScaleType = Enum.ScaleType.Fit
-    textureImage.ImageRectSize = Vector2.new(384, 512)
-    textureImage.ImageRectOffset = Vector2.new(0, 0)
-    textureImage.ZIndex = 10010
-    textureImage.Parent = skin
-
+    -- All cursor styles are built from native Roblox UI objects: no external asset ID is needed.
     local styles = {
-        ["Prism Core"] = {outer=true, inner=true, facets=true, glow=true, cross=false},
-        ["Cyber Hex"] = {outer=true, inner=false, facets=true, glow=false, cross=true},
-        ["Void Eye"] = {outer=true, inner=true, facets=false, glow=true, cross=false},
-        ["Solar Flare"] = {outer=false, inner=true, facets=true, glow=true, cross=true},
-        ["Crystal Orbit"] = {outer=true, inner=true, facets=true, glow=false, cross=false},
-        ["Quantum Cross"] = {outer=true, inner=false, facets=false, glow=true, cross=true},
-        ["Neon Core"] = {outer=false, inner=true, facets=false, glow=true, cross=false},
-        ["Eclipse"] = {outer=true, inner=true, facets=true, glow=true, cross=false},
+        ["Aurora Orbit"] = {outer=true, inner=true, facets=true, glow=true, cross=false, core=true},
+        ["Cyber Pulse"] = {outer=true, inner=false, facets=true, glow=false, cross=true, core=true},
+        ["Astral Eye"] = {outer=true, inner=true, facets=false, glow=true, cross=false, core=true},
+        ["Solar Crown"] = {outer=false, inner=true, facets=true, glow=true, cross=true, core=true},
+        ["Crystal Bloom"] = {outer=true, inner=true, facets=true, glow=false, cross=false, core=true},
+        ["Quantum Grid"] = {outer=true, inner=false, facets=false, glow=true, cross=true, core=true},
+        ["Neon Halo"] = {outer=false, inner=true, facets=false, glow=true, cross=false, core=true},
+        ["Eclipse Nova"] = {outer=true, inner=true, facets=true, glow=true, cross=false, core=true},
     }
-    local styleName = cur.styleName or "Prism Core"
-
-    local styleCells = {
-        ["Prism Core"] = Vector2.new(0, 0),
-        ["Cyber Hex"] = Vector2.new(384, 0),
-        ["Void Eye"] = Vector2.new(768, 0),
-        ["Solar Flare"] = Vector2.new(1152, 0),
-        ["Crystal Orbit"] = Vector2.new(0, 512),
-        ["Quantum Cross"] = Vector2.new(384, 512),
-        ["Neon Core"] = Vector2.new(768, 512),
-        ["Eclipse"] = Vector2.new(1152, 512),
-    }
+    local styleNames = {"Aurora Orbit", "Cyber Pulse", "Astral Eye", "Solar Crown", "Crystal Bloom", "Quantum Grid", "Neon Halo", "Eclipse Nova"}
+    local styleName = cur.styleName or "Aurora Orbit"
 
     local function applyStyle(name)
-        styleName = styleCells[name] and name or "Prism Core"
+        styleName = styles[name] and name or "Aurora Orbit"
         cur.styleName = styleName
-        -- The PNG sprites are the actual cursor artwork; hide the old geometric stand-ins.
-        outer.Visible = false
-        inner.Visible = false
-        core.Visible = false
-        for _, d in ipairs(diamonds) do d.Visible = false end
-        cur.glow.Visible = false
+        local cfg = styles[styleName]
+        outer.Visible = cfg.outer
+        inner.Visible = cfg.inner
+        core.Visible = cfg.core
+        cur.glow.Visible = cfg.glow
         cur.ring.Visible = false
         cur.dot.Visible = false
-        cur.ch.Visible = false
-        cur.cv.Visible = false
-        textureImage.Visible = true
-        textureImage.Image = CURSOR_TEXTURE
-        textureImage.ImageRectSize = Vector2.new(384, 512)
-        textureImage.ImageRectOffset = styleCells[styleName]
+        cur.ch.Visible = cfg.cross
+        cur.cv.Visible = cfg.cross
+        for i, d in ipairs(diamonds) do
+            d.Visible = cfg.facets
+            d.Size = UDim2.fromOffset(i % 2 == 0 and 5 or 8, i % 2 == 0 and 5 or 8)
+        end
+        if styleName == "Cyber Pulse" then
+            outerStroke.Thickness, innerStroke.Thickness = 2.8, 1
+        elseif styleName == "Solar Crown" then
+            outerStroke.Thickness, innerStroke.Thickness = 1.2, 2.6
+        else
+            outerStroke.Thickness, innerStroke.Thickness = 2.1, 1.4
+        end
     end
     applyStyle(styleName)
 
@@ -1559,7 +1581,11 @@ safe("Cursor tab", function()
             cur.pulseClock = (cur.pulseClock or 0) + dt
 
             -- A single scalar multiplier gives a clean uniform breathing pulse.
-            scale.Scale = 1 + math.sin(cur.pulseClock * 3.0) * 0.075
+            local pulse = 1 + math.sin(cur.pulseClock * 3.2) * 0.055
+            if cur.clickAnim then pulse = pulse * 1.22 end
+            scale.Scale = pulse
+            cur.glow.BackgroundTransparency = 0.72 + (math.sin(cur.pulseClock * 2.4) + 1) * 0.08
+            cur.dot.Size = UDim2.fromOffset(cur.clickAnim and 7 or 5, cur.clickAnim and 7 or 5)
 
             local mouseAvailable = UserInputService.MouseEnabled
                 and not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
@@ -1582,18 +1608,30 @@ safe("Cursor tab", function()
 
                     syncScreenCursor()
                     if insideMenu then
+                        -- The menu cursor is now positioned and rendered by Module 2 as well.
+                        -- This guarantees it comes back after the menu is reopened.
+                        cur.frame.Parent = screenGui
+                        cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
+                        cur.frame.Visible = true
+                        cur.inside = true
                         screenCursor.Visible = false
-                        UserInputService.MouseIconEnabled = false -- Module 1 shows the menu cursor.
+                        UserInputService.MouseIconEnabled = false
                     else
+                        cur.frame.Visible = false
+                        cur.inside = false
                         screenCursor.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
                         screenCursor.Visible = true
                         UserInputService.MouseIconEnabled = false
                     end
                 else
+                    cur.frame.Visible = false
+                    cur.inside = false
                     if screenCursor then screenCursor.Visible = false end
                     UserInputService.MouseIconEnabled = true
                 end
             else
+                cur.frame.Visible = false
+                cur.inside = false
                 if screenCursor then screenCursor.Visible = false end
                 UserInputService.MouseIconEnabled = true
             end
@@ -1601,7 +1639,6 @@ safe("Cursor tab", function()
             -- Animate every textured element consistently in both display modes.
             if cur.spinEnabled then
                 cur.angle = ((cur.angle or 0) + (cur.spinSpeed or 43200) * dt) % 360
-                textureImage.Rotation = cur.angle * 0.35
                 outer.Rotation = cur.angle
                 inner.Rotation = -cur.angle * 0.65
                 for i, d in ipairs(diamonds) do
@@ -1630,9 +1667,12 @@ safe("Cursor tab", function()
                 cur.cv.BackgroundColor3 = COLORS.accent
                 cur.stroke.Color = COLORS.accent
             end
-            outerGrad.Rotation = (cur.angle or 0) * 0.7
-            innerGrad.Rotation = -(cur.angle or 0) * 0.9
-            coreGrad.Rotation = 45 + (cur.angle or 0)
+            outerGrad.Rotation = (cur.angle or 0) * 0.7 + cur.pulseClock * 24
+            innerGrad.Rotation = -(cur.angle or 0) * 0.9 - cur.pulseClock * 18
+            coreGrad.Rotation = 45 + (cur.angle or 0) + cur.pulseClock * 35
+            for i, d in ipairs(diamonds) do
+                d.BackgroundTransparency = 0.06 + (math.sin(cur.pulseClock * 3 + i) + 1) * 0.08
+            end
             syncScreenCursor()
         end)
     end
@@ -1656,10 +1696,9 @@ safe("Cursor tab", function()
         end
     end })
     Cursor:AddDropdown({ Text = "Cursor Style", Default = 1,
-        Options = {"Prism Core", "Cyber Hex", "Void Eye", "Solar Flare", "Crystal Orbit", "Quantum Cross", "Neon Core", "Eclipse"},
+        Options = styleNames,
         Callback = function(i)
-            local names = {"Prism Core", "Cyber Hex", "Void Eye", "Solar Flare", "Crystal Orbit", "Quantum Cross", "Neon Core", "Eclipse"}
-            applyStyle(names[i] or "Prism Core")
+            applyStyle(styleNames[i] or "Aurora Orbit")
         end })
     Cursor:AddToggle({ Text = "Spin", Default = cur.spinEnabled, Callback = function(v)
         cur.spinEnabled = v
