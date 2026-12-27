@@ -855,455 +855,60 @@ safe("History tab", function()
 end)
 
 -- ── Cursor tab ─────────────────────────────────────────────────────────
--- Animated cursor system. Module 2 owns cursor state, visuals, tracking, menu detection and all animations;
--- Module 1 only provides the menu hover/focus sound helper.
+-- Settings of the custom cursor. The cursor itself is drawn by the library; UI.cur is its shared state table.
 safe("Cursor tab", function()
-    -- Module 2 owns cursor state as well as visuals, tracking and animation.
-    local cur = UI.cur or {}
-    UI.cur = cur
+    local cur = UI.cur
     local Cursor = Window:AddRightTab("Cursor", { Order = 50 })
-    local RunService = game:GetService("RunService")
-    local Players = game:GetService("Players")
-    local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-    local window = screenGui:WaitForChild("MenuWindow")
-    local overlayName = "DyserCursorOverlay"
-    local cursorOverlay
-    local screenCursor
-
-    -- The complete cursor is created here; Module 1 does not render or control it.
-    if cur.frame then pcall(function() cur.frame:Destroy() end) end
-    cur.frame = Instance.new("Frame")
-    cur.frame.Name = "DyserMenuCursor"
-    cur.frame.Size = UDim2.fromOffset(1, 1)
-    cur.frame.BackgroundTransparency = 1
-    cur.frame.BorderSizePixel = 0
-    cur.frame.ZIndex = 9999
-    cur.frame.Visible = false
-    cur.frame.Active = false
-    cur.frame.Parent = screenGui
-
-    local function makeCursorPart(name, size, z, color)
-        local part = Instance.new("Frame")
-        part.Name = name
-        part.AnchorPoint = Vector2.new(0.5, 0.5)
-        part.Position = UDim2.fromOffset(0, 0)
-        part.Size = UDim2.fromOffset(size, size)
-        part.BackgroundColor3 = color or COLORS.accent
-        part.BorderSizePixel = 0
-        part.ZIndex = z
-        part.Parent = cur.frame
-        return part
-    end
-    cur.glow = makeCursorPart("Glow", 46, 9997)
-    cur.glow.BackgroundTransparency = 0.78
-    Instance.new("UICorner", cur.glow).CornerRadius = UDim.new(1, 0)
-    cur.ring = makeCursorPart("Ring", 24, 9998)
-    cur.ring.BackgroundTransparency = 1
-    Instance.new("UICorner", cur.ring).CornerRadius = UDim.new(1, 0)
-    cur.stroke = Instance.new("UIStroke")
-    cur.stroke.Thickness = 1.8
-    cur.stroke.Color = COLORS.accent
-    cur.stroke.Parent = cur.ring
-    cur.dot = makeCursorPart("Core", 5, 10002)
-    Instance.new("UICorner", cur.dot).CornerRadius = UDim.new(1, 0)
-    cur.ch = makeCursorPart("CrossHorizontal", 18, 9999)
-    cur.ch.Size = UDim2.fromOffset(18, 1.5)
-    Instance.new("UICorner", cur.ch).CornerRadius = UDim.new(1, 0)
-    cur.cv = makeCursorPart("CrossVertical", 1.5, 9999)
-    cur.cv.Size = UDim2.fromOffset(1.5, 18)
-    Instance.new("UICorner", cur.cv).CornerRadius = UDim.new(1, 0)
-
-    -- Remove any previous experimental glyph/skin nodes before rebuilding.
-    for _, child in ipairs(cur.frame:GetChildren()) do
-        if child.Name == "DyserCursorGlyph" or child.Name == "DyserCursorSkin" then
-            child:Destroy()
-        end
-    end
-
-    local scale = cur.frame:FindFirstChild("DyserCursorScale")
-    if not scale then
-        scale = Instance.new("UIScale")
-        scale.Name = "DyserCursorScale"
-        scale.Parent = cur.frame
-    end
-    scale.Scale = 1
-
-    -- One centered skin container: its UIScale only grows/shrinks uniformly,
-    -- never stretches in separate directions.
-    local skin = Instance.new("Frame")
-    skin.Name = "DyserCursorSkin"
-    skin.AnchorPoint = Vector2.new(0.5, 0.5)
-    skin.Position = UDim2.fromOffset(0, 0)
-    skin.Size = UDim2.fromOffset(46, 46)
-    skin.BackgroundTransparency = 1
-    skin.BorderSizePixel = 0
-    skin.ZIndex = 10000
-    skin.Parent = cur.frame
-
-    local function makeRing(name, size, thickness, transparency)
-        local f = Instance.new("Frame")
-        f.Name = name
-        f.AnchorPoint = Vector2.new(0.5, 0.5)
-        f.Position = UDim2.fromScale(0.5, 0.5)
-        f.Size = UDim2.fromOffset(size, size)
-        f.BackgroundTransparency = 1
-        f.BorderSizePixel = 0
-        f.ZIndex = 10000
-        f.Parent = skin
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(1, 0)
-        c.Parent = f
-        local st = Instance.new("UIStroke")
-        st.Thickness = thickness
-        st.Color = COLORS.accent
-        st.Transparency = transparency or 0
-        st.Parent = f
-        local grad = Instance.new("UIGradient")
-        grad.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, COLORS.accent),
-            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(245, 250, 255)),
-            ColorSequenceKeypoint.new(1, COLORS.accent),
-        })
-        grad.Rotation = 35
-        grad.Parent = st
-        return f, st, grad
-    end
-
-    local outer, outerStroke, outerGrad = makeRing("OuterPrism", 38, 2.2, 0)
-    local inner, innerStroke, innerGrad = makeRing("InnerPrism", 22, 1.4, 0.05)
-    local core = Instance.new("Frame")
-    core.Name = "Core"
-    core.AnchorPoint = Vector2.new(0.5, 0.5)
-    core.Position = UDim2.fromScale(0.5, 0.5)
-    core.Size = UDim2.fromOffset(7, 7)
-    core.BackgroundColor3 = COLORS.accent
-    core.BorderSizePixel = 0
-    core.ZIndex = 10002
-    core.Parent = skin
-    Instance.new("UICorner", core).CornerRadius = UDim.new(1, 0)
-    local coreGrad = Instance.new("UIGradient")
-    coreGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(255,255,255)),
-        ColorSequenceKeypoint.new(1, COLORS.accent),
-    })
-    coreGrad.Rotation = 45
-    coreGrad.Parent = core
-
-    local diamonds = {}
-    for i = 1, 4 do
-        local d = Instance.new("Frame")
-        d.Name = "Facet" .. i
-        d.AnchorPoint = Vector2.new(0.5, 0.5)
-        d.Position = UDim2.fromScale(0.5, 0.5)
-        d.Size = UDim2.fromOffset(7, 7)
-        d.Rotation = 45 + (i - 1) * 90
-        d.BackgroundColor3 = COLORS.accent
-        d.BackgroundTransparency = 0.08
-        d.BorderSizePixel = 0
-        d.ZIndex = 10001
-        d.Parent = skin
-        local g = Instance.new("UIGradient")
-        g.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(255,255,255)),
-            ColorSequenceKeypoint.new(1, COLORS.accent),
-        })
-        g.Rotation = 45
-        g.Parent = d
-        diamonds[i] = d
-    end
-
-    -- All cursor styles are built from native Roblox UI objects: no external asset ID is needed.
-    local styles = {
-        ["Aurora Orbit"] = {outer=true, inner=true, facets=true, glow=true, cross=false, core=true, outerSize=40, innerSize=24, outerThickness=2.2, innerThickness=1.4, facetSize=8, coreSize=7, crossLength=18, crossThickness=1.5, glowSize=48},
-        ["Cyber Pulse"] = {outer=true, inner=false, facets=true, glow=false, cross=true, core=true, outerSize=36, innerSize=20, outerThickness=2.8, innerThickness=1.0, facetSize=7, coreSize=6, crossLength=22, crossThickness=1.8, glowSize=40},
-        ["Astral Eye"] = {outer=true, inner=true, facets=false, glow=true, cross=false, core=true, outerSize=42, innerSize=25, outerThickness=2.0, innerThickness=1.6, facetSize=6, coreSize=8, crossLength=16, crossThickness=1.5, glowSize=52},
-        ["Solar Crown"] = {outer=false, inner=true, facets=true, glow=true, cross=true, core=true, outerSize=34, innerSize=26, outerThickness=1.2, innerThickness=2.6, facetSize=9, coreSize=7, crossLength=24, crossThickness=1.6, glowSize=50},
-        ["Crystal Bloom"] = {outer=true, inner=true, facets=true, glow=false, cross=false, core=true, outerSize=44, innerSize=28, outerThickness=2.0, innerThickness=1.4, facetSize=10, coreSize=7, crossLength=16, crossThickness=1.4, glowSize=44},
-        ["Quantum Grid"] = {outer=true, inner=false, facets=false, glow=true, cross=true, core=true, outerSize=38, innerSize=18, outerThickness=2.4, innerThickness=1.0, facetSize=5, coreSize=6, crossLength=26, crossThickness=1.2, glowSize=50},
-        ["Neon Halo"] = {outer=false, inner=true, facets=false, glow=true, cross=false, core=true, outerSize=32, innerSize=24, outerThickness=1.2, innerThickness=2.2, facetSize=6, coreSize=8, crossLength=14, crossThickness=1.4, glowSize=46},
-        ["Eclipse Nova"] = {outer=true, inner=true, facets=true, glow=true, cross=false, core=true, outerSize=46, innerSize=20, outerThickness=2.6, innerThickness=1.2, facetSize=8, coreSize=9, crossLength=20, crossThickness=1.6, glowSize=54},
-        ["Phantom Shard"] = {outer=true, inner=false, facets=true, glow=false, cross=false, core=true, outerSize=42, innerSize=16, outerThickness=1.8, innerThickness=1.0, facetSize=11, coreSize=6, crossLength=14, crossThickness=1.2, glowSize=38},
-        ["Stellar Compass"] = {outer=true, inner=true, facets=false, glow=false, cross=true, core=true, outerSize=38, innerSize=22, outerThickness=1.8, innerThickness=1.8, facetSize=5, coreSize=6, crossLength=28, crossThickness=1.2, glowSize=42},
-        ["Prism Vortex"] = {outer=true, inner=true, facets=true, glow=true, cross=true, core=true, outerSize=48, innerSize=30, outerThickness=2.4, innerThickness=1.8, facetSize=7, coreSize=8, crossLength=24, crossThickness=1.4, glowSize=56},
-        ["Void Lantern"] = {outer=false, inner=true, facets=true, glow=true, cross=false, core=true, outerSize=30, innerSize=26, outerThickness=1.0, innerThickness=2.4, facetSize=10, coreSize=8, crossLength=16, crossThickness=1.4, glowSize=50},
-        ["Radiant Spire"] = {outer=true, inner=false, facets=true, glow=true, cross=true, core=false, outerSize=44, innerSize=18, outerThickness=2.0, innerThickness=1.0, facetSize=9, coreSize=0, crossLength=30, crossThickness=1.3, glowSize=52},
-        ["Orbit Breaker"] = {outer=true, inner=true, facets=false, glow=false, cross=false, core=true, outerSize=50, innerSize=18, outerThickness=1.6, innerThickness=1.2, facetSize=5, coreSize=7, crossLength=16, crossThickness=1.2, glowSize=36},
-        ["Celestial Gear"] = {outer=true, inner=true, facets=true, glow=false, cross=true, core=true, outerSize=40, innerSize=28, outerThickness=2.8, innerThickness=1.6, facetSize=6, coreSize=6, crossLength=26, crossThickness=2.0, glowSize=42},
-        ["Frost Sigil"] = {outer=false, inner=true, facets=true, glow=false, cross=true, core=true, outerSize=34, innerSize=24, outerThickness=1.0, innerThickness=2.0, facetSize=8, coreSize=7, crossLength=20, crossThickness=1.4, glowSize=40},
-        ["Nova Circuit"] = {outer=true, inner=false, facets=false, glow=true, cross=true, core=true, outerSize=46, innerSize=16, outerThickness=2.6, innerThickness=1.0, facetSize=5, coreSize=8, crossLength=30, crossThickness=1.5, glowSize=56},
-        ["Moonlit Crown"] = {outer=true, inner=true, facets=true, glow=true, cross=false, core=false, outerSize=42, innerSize=26, outerThickness=1.8, innerThickness=2.2, facetSize=10, coreSize=0, crossLength=18, crossThickness=1.5, glowSize=50},
-        ["Spectral Bloom"] = {outer=false, inner=true, facets=true, glow=true, cross=true, core=true, outerSize=36, innerSize=30, outerThickness=1.0, innerThickness=2.8, facetSize=7, coreSize=8, crossLength=24, crossThickness=1.6, glowSize=52},
-        ["Infinity Core"] = {outer=true, inner=true, facets=false, glow=true, cross=false, core=true, outerSize=52, innerSize=32, outerThickness=2.8, innerThickness=1.8, facetSize=5, coreSize=10, crossLength=14, crossThickness=1.4, glowSize=58},
-        ["Rift Walker"] = {outer=true, inner=false, facets=true, glow=true, cross=true, core=false, outerSize=40, innerSize=20, outerThickness=2.2, innerThickness=1.0, facetSize=12, coreSize=0, crossLength=28, crossThickness=1.3, glowSize=46},
-        ["Diamond Pulse"] = {outer=true, inner=true, facets=true, glow=false, cross=false, core=true, outerSize=34, innerSize=22, outerThickness=2.6, innerThickness=1.8, facetSize=12, coreSize=8, crossLength=16, crossThickness=1.4, glowSize=38},
-        ["Aether Ring"] = {outer=false, inner=true, facets=false, glow=true, cross=true, core=true, outerSize=28, innerSize=28, outerThickness=1.0, innerThickness=2.6, facetSize=5, coreSize=7, crossLength=26, crossThickness=1.2, glowSize=48},
-        ["Singularity"] = {outer=true, inner=true, facets=true, glow=true, cross=true, core=true, outerSize=48, innerSize=24, outerThickness=3.0, innerThickness=1.8, facetSize=9, coreSize=9, crossLength=30, crossThickness=1.8, glowSize=56},
-    }
-    local styleNames = {"Aurora Orbit", "Cyber Pulse", "Astral Eye", "Solar Crown", "Crystal Bloom", "Quantum Grid", "Neon Halo", "Eclipse Nova", "Phantom Shard", "Stellar Compass", "Prism Vortex", "Void Lantern", "Radiant Spire", "Orbit Breaker", "Celestial Gear", "Frost Sigil", "Nova Circuit", "Moonlit Crown", "Spectral Bloom", "Infinity Core", "Rift Walker", "Diamond Pulse", "Aether Ring", "Singularity"}
-    local styleName = cur.styleName or "Aurora Orbit"
-
-    local function applyStyle(name)
-        styleName = styles[name] and name or "Aurora Orbit"
-        cur.styleName = styleName
-        local cfg = styles[styleName]
-        outer.Visible = cfg.outer
-        inner.Visible = cfg.inner
-        core.Visible = cfg.core
-        cur.glow.Visible = cfg.glow
-        cur.ring.Visible = false
-        cur.dot.Visible = false
-        cur.ch.Visible = cfg.cross
-        cur.cv.Visible = cfg.cross
-        outer.Size = UDim2.fromOffset(cfg.outerSize, cfg.outerSize)
-        inner.Size = UDim2.fromOffset(cfg.innerSize, cfg.innerSize)
-        outerStroke.Thickness = cfg.outerThickness
-        innerStroke.Thickness = cfg.innerThickness
-        cur.glow.Size = UDim2.fromOffset(cfg.glowSize, cfg.glowSize)
-        core.Size = UDim2.fromOffset(cfg.coreSize, cfg.coreSize)
-        cur.ch.Size = UDim2.fromOffset(cfg.crossLength, cfg.crossThickness)
-        cur.cv.Size = UDim2.fromOffset(cfg.crossThickness, cfg.crossLength)
-        for i, d in ipairs(diamonds) do
-            d.Visible = cfg.facets
-            local facet = cfg.facetSize * (i % 2 == 0 and 0.72 or 1)
-            d.Size = UDim2.fromOffset(facet, facet)
-        end
-    end
-    applyStyle(styleName)
-
-    local function ensureOverlay()
-        if cursorOverlay and cursorOverlay.Parent then return cursorOverlay end
-        local old = playerGui:FindFirstChild(overlayName)
-        if old then old:Destroy() end
-        cursorOverlay = Instance.new("ScreenGui")
-        cursorOverlay.Name = overlayName
-        cursorOverlay.IgnoreGuiInset = true
-        cursorOverlay.ResetOnSpawn = false
-        cursorOverlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        cursorOverlay.DisplayOrder = 2147483647
-        cursorOverlay.Parent = playerGui
-
-        -- A second, independent cursor is used only outside the menu.
-        if screenCursor then screenCursor:Destroy() end
-        screenCursor = cur.frame:Clone()
-        screenCursor.Name = "DyserScreenCursor"
-        screenCursor.Visible = false
-        screenCursor.Parent = cursorOverlay
-        return cursorOverlay
-    end
-
-    local function syncScreenCursor()
-        if not screenCursor or not screenCursor.Parent then return end
-        -- Mirror visual properties from the menu cursor so both cursors share
-        -- one style setting without sharing visibility or position.
-        local sourceObjects = cur.frame:GetDescendants()
-        local targetObjects = screenCursor:GetDescendants()
-        for index, target in ipairs(targetObjects) do
-            local source = sourceObjects[index]
-            if source and source.ClassName == target.ClassName then
-                pcall(function()
-                    if target:IsA("GuiObject") then
-                        target.Size = source.Size
-                        target.Position = source.Position
-                        target.AnchorPoint = source.AnchorPoint
-                        target.Visible = source.Visible
-                        target.BackgroundColor3 = source.BackgroundColor3
-                        target.BackgroundTransparency = source.BackgroundTransparency
-                        target.Rotation = source.Rotation
-                        if target:IsA("ImageLabel") and source:IsA("ImageLabel") then
-                            target.Image = source.Image
-                            target.ImageRectOffset = source.ImageRectOffset
-                            target.ImageRectSize = source.ImageRectSize
-                            target.ImageTransparency = source.ImageTransparency
-                            target.ScaleType = source.ScaleType
-                        end
-                    elseif target:IsA("UIStroke") then
-                        target.Color = source.Color
-                        target.Thickness = source.Thickness
-                        target.Transparency = source.Transparency
-                    elseif target:IsA("UIGradient") then
-                        target.Color = source.Color
-                        target.Rotation = source.Rotation
-                        target.Transparency = source.Transparency
-                    elseif target:IsA("UIScale") then
-                        target.Scale = source.Scale
-                    end
-                end)
-            end
-        end
-    end
-
-    -- Mouse click animation is handled here (not in Module 1), so all cursor behavior
-    -- remains centralized in this module.
-    if not cur.clickInputBound then
-        cur.clickInputBound = true
-        gconnect(UserInputService.InputBegan, function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 and cur.enabled ~= false and cur.inside then
-                cur.clickAnim = true
-                task.delay(0.22, function()
-                    cur.clickAnim = false
-                end)
-            end
-        end)
-    end
-
-    if not cur.persistentLoopStarted then
-        cur.persistentLoopStarted = true
-        local focused = true
-        gconnect(UserInputService.WindowFocused, function() focused = true end)
-        gconnect(UserInputService.WindowFocusReleased, function()
-            focused = false
-            cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
-        end)
-        gconnect(RunService.RenderStepped, function(dt)
-            cur.pulseClock = (cur.pulseClock or 0) + dt
-
-            -- A single scalar multiplier gives a clean uniform breathing pulse.
-            local pulse = 1 + math.sin(cur.pulseClock * 3.2) * 0.055
-            if cur.clickAnim then pulse = pulse * 1.22 end
-            scale.Scale = pulse
-            cur.glow.BackgroundTransparency = 0.72 + (math.sin(cur.pulseClock * 2.4) + 1) * 0.08
-            cur.dot.Size = UDim2.fromOffset(cur.clickAnim and 7 or 5, cur.clickAnim and 7 or 5)
-
-            local mouseAvailable = UserInputService.MouseEnabled
-                and not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
-            local canShow = cur.enabled ~= false and focused and mouseAvailable
-            if canShow then
-                local ok, mousePos = pcall(function()
-                    return UserInputService:GetMouseLocation()
-                end)
-                if ok and mousePos then
-                    if not cursorOverlay or not cursorOverlay.Parent or not screenCursor or not screenCursor.Parent then
-                        ensureOverlay()
-                    end
-                    local inset = game:GetService("GuiService"):GetGuiInset()
-                    local wx, wy = window.AbsolutePosition.X, window.AbsolutePosition.Y
-                    local ww, wh = window.AbsoluteSize.X, window.AbsoluteSize.Y
-                    local menuActive = screenGui.Enabled and window.Visible and window.Parent ~= nil
-                    local activeH = wh
-                    local insideMenu = menuActive and mousePos.X >= wx and mousePos.X <= wx + ww
-                        and mousePos.Y >= wy and mousePos.Y <= wy + math.min(wh, activeH)
-
-                    syncScreenCursor()
-                    if insideMenu then
-                        -- The menu cursor is now positioned and rendered by Module 2 as well.
-                        -- This guarantees it comes back after the menu is reopened.
-                        cur.frame.Parent = screenGui
-                        cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
-                        cur.frame.Visible = true
-                        cur.inside = true
-                        screenCursor.Visible = false
-                        UserInputService.MouseIconEnabled = false
-                    else
-                        cur.frame.Visible = false
-                        cur.inside = false
-                        screenCursor.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
-                        screenCursor.Visible = true
-                        UserInputService.MouseIconEnabled = false
-                    end
-                else
-                    cur.frame.Visible = false
-                    cur.inside = false
-                    if screenCursor then screenCursor.Visible = false end
-                    UserInputService.MouseIconEnabled = true
-                end
-            else
-                cur.frame.Visible = false
-                cur.inside = false
-                if screenCursor then screenCursor.Visible = false end
-                UserInputService.MouseIconEnabled = true
-            end
-
-            -- Animate every textured element consistently in both display modes.
-            if cur.spinEnabled then
-                cur.angle = ((cur.angle or 0) + (cur.spinSpeed or 43200) * dt) % 360
-                outer.Rotation = cur.angle
-                inner.Rotation = -cur.angle * 0.65
-                for i, d in ipairs(diamonds) do
-                    d.Rotation = 45 + (i - 1) * 90 + cur.angle * (i % 2 == 0 and -0.5 or 0.5)
-                end
-                cur.ch.Rotation = cur.angle
-                cur.cv.Rotation = cur.angle
-            end
-
-            if cur.rainbow then
-                cur.rainbowHue = ((cur.rainbowHue or 0) + dt * (cur.rainbowSpeed or 0.4)) % 1
-                local c = Color3.fromHSV(cur.rainbowHue, 0.85, 1)
-                outerStroke.Color = c
-                innerStroke.Color = c
-                core.BackgroundColor3 = c
-                cur.glow.BackgroundColor3 = c
-                cur.ch.BackgroundColor3 = c
-                cur.cv.BackgroundColor3 = c
-                cur.stroke.Color = c
-            else
-                outerStroke.Color = COLORS.accent
-                innerStroke.Color = COLORS.accent
-                core.BackgroundColor3 = COLORS.accent
-                cur.glow.BackgroundColor3 = COLORS.accent
-                cur.ch.BackgroundColor3 = COLORS.accent
-                cur.cv.BackgroundColor3 = COLORS.accent
-                cur.stroke.Color = COLORS.accent
-            end
-            outerGrad.Rotation = (cur.angle or 0) * 0.7 + cur.pulseClock * 24
-            innerGrad.Rotation = -(cur.angle or 0) * 0.9 - cur.pulseClock * 18
-            coreGrad.Rotation = 45 + (cur.angle or 0) + cur.pulseClock * 35
-            for i, d in ipairs(diamonds) do
-                d.BackgroundTransparency = 0.06 + (math.sin(cur.pulseClock * 3 + i) + 1) * 0.08
-            end
-            syncScreenCursor()
-        end)
-    end
-
-    screenGui.Destroying:Connect(function()
-        if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
-        screenCursor = nil
-        UserInputService.MouseIconEnabled = true
-    end)
 
     Cursor:AddSection("Cursor")
-    Cursor:AddToggle({ Text = "Enable Cursor", Default = cur.enabled ~= false, Callback = function(v)
+    Cursor:AddToggle({ Text = "Enable Cursor", Default = true, Callback = function(v)
         cur.enabled = v
         if not v then
             cur.frame.Visible = false
-            if screenCursor then screenCursor.Visible = false end
-            cur.inside = false
             UserInputService.MouseIconEnabled = true
-        else
-            ensureOverlay()
+            cur.inside = false
         end
     end })
-    Cursor:AddDropdown({ Text = "Cursor Style", Default = 1,
-        Options = styleNames,
-        Callback = function(i)
-            applyStyle(styleNames[i] or "Aurora Orbit")
-        end })
-    Cursor:AddToggle({ Text = "Spin", Default = cur.spinEnabled, Callback = function(v)
+    Cursor:AddToggle({ Text = "Spin", Callback = function(v)
         cur.spinEnabled = v
         if not v then
             cur.angle = 0
-            outer.Rotation = 0
-            inner.Rotation = 0
-            for i, d in ipairs(diamonds) do d.Rotation = 45 + (i - 1) * 90 end
-            cur.ch.Rotation = 0
-            cur.cv.Rotation = 0
+            cur.ring.Rotation = 0
+            cur.ch.Rotation  = 0
+            cur.cv.Rotation  = 0
         end
     end })
-    Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a)
-        cur.spinSpeed = a * 360
-    end })
+    -- slider callbacks receive a number from 0 to 1 (see the note above), so each one converts it to its own range
+    Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a) cur.spinSpeed = a * 360 end })
     Cursor:AddSlider({ Text = "Glow Size", Min = 0, Max = 100, Default = 44, Callback = function(a)
         local s = math.floor(a * 100 + 0.5)
         cur.glow.Size = UDim2.fromOffset(s, s)
     end })
-    Cursor:AddToggle({ Text = "Rainbow", Default = cur.rainbow, Callback = function(v)
-        cur.rainbow = v
+    Cursor:AddSlider({ Text = "Ring Size", Min = 0, Max = 100, Default = 22, Callback = function(a)
+        local s = math.floor(a * 100 + 0.5)
+        cur.ring.Size = UDim2.fromOffset(s, s)
     end })
-    Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a)
-        cur.rainbowSpeed = a * 2.0
+    Cursor:AddSlider({ Text = "Dot Size", Min = 0, Max = 100, Default = 4, Callback = function(a)
+        local s = math.max(1, math.floor(a * 100 + 0.5))
+        cur.dot.Size = UDim2.fromOffset(s, s)
     end })
-
-    if cur.enabled ~= false then ensureOverlay() end
+    Cursor:AddSlider({ Text = "Cross Size", Min = 0, Max = 100, Default = 16, Callback = function(a)
+        local s = math.max(1, math.floor(a * 100 + 0.5))
+        cur.ch.Size = UDim2.fromOffset(s, 2)
+        cur.cv.Size = UDim2.fromOffset(2, s)
+    end })
+    Cursor:AddSlider({ Text = "Glow Alpha", Min = 0, Max = 100, Default = 80, Callback = function(a) cur.glow.BackgroundTransparency = a end })
+    Cursor:AddSlider({ Text = "Ring Alpha", Min = 0, Max = 100, Default = 0, Callback = function(a) cur.stroke.Transparency = a end })
+    Cursor:AddToggle({ Text = "Rainbow", Callback = function(v) cur.rainbow = v end })
+    Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a) cur.rainbowSpeed = a * 2.0 end })
+    Cursor:AddColorPicker({ Text = "Cursor Color", Default = COLORS.accent, Callback = function(c)
+        if cur.rainbow then return end
+        cur.glow.BackgroundColor3 = c
+        cur.dot.BackgroundColor3 = c
+        cur.ch.BackgroundColor3 = c
+        cur.cv.BackgroundColor3 = c
+        cur.stroke.Color = c
+    end })
 end)
 
 -- ── Slider typing (every slider in the menu) ───────────────────────────
