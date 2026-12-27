@@ -352,6 +352,11 @@ Nav.addTranslations({
     ["Fewest players"] = "Меньше всего игроков",
     ["Most players"] = "Больше всего игроков",
     ["Stats Window"] = "Окно статистики",
+    ["Stats Position"] = "Позиция окна статистики",
+    ["Top Left"] = "Сверху слева",
+    ["Top Right"] = "Сверху справа",
+    ["Bottom Left"] = "Снизу слева",
+    ["Bottom Right"] = "Снизу справа",
     ["Show Hints"] = "Показывать подсказки",
     ["Move Functions"] = "Перемещение функций",
     ["Sound Enabled"] = "Звук включён",
@@ -438,6 +443,7 @@ Nav.addTranslations({
     ["Rotation speed of the cursor, in degrees per second."] = "Скорость вращения курсора в градусах в секунду.",
     ["Settings of the custom cursor that is shown over the menu."] = "Настройки своего курсора, который показывается над меню.",
     ["Shows FPS, ping, time and session time in the top-left corner."] = "Показывает FPS, пинг, время и время сессии в левом верхнем углу.",
+    ["Which corner of the screen the stats window sits in."] = "В каком углу экрана находится окно статистики.",
     ["Shows the custom cursor while the mouse is over the menu."] = "Показывает свой курсор, пока мышь над меню.",
     ["Size of the dot in the middle."] = "Размер точки в середине.",
     ["Size of the ring around the cursor."] = "Размер кольца вокруг курсора.",
@@ -769,6 +775,9 @@ safe("Settings tab", function()
     Settings:AddSection("Overlay")
     -- small window in the top-left corner: FPS, ping, time, session
     Settings:AddToggle({ Text = "Stats Window", Callback = function(on) Nav.setStats(on) end })
+    -- which corner of the screen that window sits in
+    Settings:AddDropdown({ Text = "Stats Position", Default = 1, Options = { "Top Left", "Top Right", "Bottom Left", "Bottom Right" },
+        Callback = function(i) if Nav.setStatsPosition then Nav.setStatsPosition(i) end end })
 
     Settings:AddSection("Hints")
     -- on: resting the mouse on a tab or function shows what it does. off: no hints are shown anywhere in the menu
@@ -2271,6 +2280,7 @@ safe("Hints", function()
         ["Allow Off-Screen Drag"] = "On: the menu can be dragged partly outside the screen. Off: it always stays fully inside.",
         ["Rejoin"] = "Rejoins this game: the same server if other players are in it, otherwise a fresh server.",
         ["Stats Window"] = "Shows FPS, ping, time and session time in the top-left corner.",
+        ["Stats Position"] = "Which corner of the screen the stats window sits in.",
         ["Hop To"] = "Which free server Server Hop picks: a random one, the emptiest or the fullest.",
         ["Server Hop"] = "Leaves this server and joins another public server of this game that is not full.",
         ["Move Functions"] = "On: hold Left Shift and drag a function to move it, or drop it on a tab. Off: nothing can be moved.",
