@@ -549,23 +549,9 @@ window.Size=UDim2.new(MENU_SIZE.x,0,MENU_SIZE.y,0); window.BorderSizePixel=0; wi
 Track.WindowBG(window)
 table.insert(Elems.windowFrame, window)
 
--- ===================== CURSOR STATE/API =====================
--- Visual objects, cursor tracking and all cursor animations are owned by Module 2.
--- Module 1 only exposes state and hover/click signals for compatibility with its UI controls.
-local cur = {
-    inside = false, enabled = true, hovering = false, clickAnim = false,
-    spinEnabled = false, spinSpeed = 120, angle = 0,
-    rainbow = false, rainbowHue = 0, rainbowSpeed = 0.4,
-}
-
-local ui = {}
-ui.rainbow = false
-ui.rainbowHue = 0
-ui.rainbowSpeed = 0.4
-ui.savedAccentColor = COLORS.accent
-
--- Cursor rendering, mouse tracking, click animation and visual state are owned by Module 2.
--- This helper only plays the menu's existing hover/click sounds for interactive controls.
+-- ===================== HOVER SOUND HOOKS =====================
+-- Module 1 does not create, display, animate, or control any custom cursor.
+-- This helper is retained only for the menu's existing hover/focus sounds.
 local function bindCursorHover(obj)
     obj.MouseEnter:Connect(function()
         playsfx("hover")
@@ -576,12 +562,6 @@ local function bindCursorHover(obj)
         end)
     end
 end
-
-table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
-    if not ui.rainbow then return end
-    ui.rainbowHue = (ui.rainbowHue + dt * ui.rainbowSpeed) % 1
-    setAccent(Color3.fromHSV(ui.rainbowHue, 1, 1))
-end))
 
 local windowStroke = stroke(window,COLORS.accent,1,.35)
 Track.Stroke(windowStroke)
@@ -2148,7 +2128,6 @@ table.insert(scriptConnections,UserInputService.InputBegan:Connect(function(inpu
             local t=TweenService:Create(window,TweenInfo.new(.55,Enum.EasingStyle.Quint,Enum.EasingDirection.In),
              {Size=UDim2.new(MENU_SIZE.x,0,0,0),Position=UDim2.new(MENU_POS.x,0,MENU_POS.y+.1,0)})
             t:Play(); t.Completed:Wait(); screenGui.Enabled=false
-            cur.inside=false
         else
             local tgt
             if isMin then
@@ -2250,7 +2229,6 @@ if UserInputService.TouchEnabled then
             local t=TweenService:Create(window,TweenInfo.new(.55,Enum.EasingStyle.Quint,Enum.EasingDirection.In),
              {Size=UDim2.new(MENU_SIZE.x,0,0,0),Position=UDim2.new(MENU_POS.x,0,MENU_POS.y+.1,0)})
             t:Play(); t.Completed:Wait(); screenGui.Enabled=false
-            cur.inside=false
         else
             local tgt
             if isMaxed then
@@ -2450,118 +2428,6 @@ Nav.rejoin = function()
     end
 end
 
--- ===================== STATS WINDOW (FPS / Ping / Time / Session) =====================
--- A small menu-styled window in the top-left corner. It is switched on and off by Settings > Overlay > Stats Window.
--- It lives in its own ScreenGui, so it stays visible while the main menu is hidden, and it is removed together with the menu.
---   FPS     = frames per second (smoothed)
---   Ping    = round-trip time to the server in ms
---   Time    = your local clock
---   Session = how long you have been in this game (time since you joined)
-;(function()
-    local StatsService = game:GetService("Stats")
-    local Players = game:GetService("Players")
-    local GREEN, YELLOW, RED = Color3.fromRGB(70,230,120), Color3.fromRGB(255,200,60), Color3.fromRGB(255,90,90)
-
-    local oldGui = playerGui:FindFirstChild("DyserStats"); if oldGui then oldGui:Destroy() end
-    local gui = Instance.new("ScreenGui")
-    gui.Name = "DyserStats"; gui.ResetOnSpawn = false; gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    gui.DisplayOrder = 2147483646; gui.Enabled = false   -- IgnoreGuiInset stays false: the window sits below Roblox's top bar
-    gui.Parent = playerGui
-
-    -- 4 corners to choose from in Settings > Stats Position, instead of only the top-left corner
-    local STATS_POSITIONS = {
-        { Vector2.new(0,0), UDim2.fromOffset(12,12) },
-        { Vector2.new(1,0), UDim2.new(1,-12,0,12) },
-        { Vector2.new(0,1), UDim2.new(0,12,1,-12) },
-        { Vector2.new(1,1), UDim2.new(1,-12,1,-12) },
-    }
-    local frame = Instance.new("Frame", gui)
-    frame.Name = "StatsWindow"; frame.AnchorPoint = STATS_POSITIONS[1][1]; frame.Position = STATS_POSITIONS[1][2]
-    frame.Size = UDim2.fromOffset(200,108)
-    frame.BorderSizePixel = 0; frame.Active = false
-    Track.WindowBG(frame); frame.BackgroundTransparency = .04
-    corner(frame, 8)
-    table.insert(Acc.strokes, stroke(frame, COLORS.accent, 1.5, .25))
-
-    -- scale with the screen like the menu does: 1080p = x1, 4K = x2
-    local scale = Instance.new("UIScale", frame)
-    local function rescale()
-        local sz = gui.AbsoluteSize
-        if sz.X == 0 or sz.Y == 0 then return end
-        scale.Scale = math.clamp(math.min(sz.X/1920, sz.Y/1080), 1, 3)
-    end
-    gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale); rescale()
-
-    local title = label(frame, "TextLabel", {Position=UDim2.fromOffset(10,4), Size=UDim2.new(1,-20,0,20), Text=MENU_NAME,
-        TextSize=12, Font=Enum.Font.Michroma, TextColor3=COLORS.accent, TextXAlignment=Enum.TextXAlignment.Left})
-    table.insert(Acc.texts, title)
-    local sep = Instance.new("Frame", frame)
-    sep.Position = UDim2.fromOffset(8,27); sep.Size = UDim2.new(1,-16,0,1); sep.BackgroundColor3 = COLORS.line; sep.BorderSizePixel = 0
-
-    local names = {"FPS", "Ping", "Time", "Session"}
-    local values = {}
-    for i, name in ipairs(names) do
-        local y = 32 + (i-1) * 18
-        label(frame, "TextLabel", {Position=UDim2.fromOffset(10,y), Size=UDim2.new(.4,0,0,18), Text=name, TextSize=12,
-            Font=Enum.Font.Code, TextColor3=COLORS.muted, TextXAlignment=Enum.TextXAlignment.Left})
-        values[i] = label(frame, "TextLabel", {AnchorPoint=Vector2.new(1,0), Position=UDim2.new(1,-10,0,y), Size=UDim2.new(.6,-10,0,18),
-            Text="-", TextSize=12, Font=Enum.Font.Code, TextColor3=COLORS.text, TextXAlignment=Enum.TextXAlignment.Right})
-    end
-
-    local function getPing()
-        local ok, v = pcall(function() return StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() end)
-        if ok and type(v) == "number" then return v end
-        local ok2, p = pcall(function() return Players.LocalPlayer:GetNetworkPing() * 1000 end)
-        if ok2 and type(p) == "number" then return p end
-        return nil
-    end
-    local function fmtTime(sec)
-        sec = math.max(0, math.floor(sec))
-        return string.format("%02d:%02d:%02d", math.floor(sec/3600), math.floor((sec%3600)/60), sec%60)
-    end
-    local function update(fps)
-        values[1].Text = tostring(fps)
-        values[1].TextColor3 = fps >= 50 and GREEN or (fps >= 30 and YELLOW or RED)
-        local ping = getPing()
-        if ping then
-            values[2].Text = string.format("%d ms", math.floor(ping + 0.5))
-            values[2].TextColor3 = ping <= 80 and GREEN or (ping <= 150 and YELLOW or RED)
-        else
-            values[2].Text = "N/A"; values[2].TextColor3 = COLORS.muted
-        end
-        values[3].Text = os.date("%H:%M:%S")
-        values[4].Text = fmtTime(time())
-    end
-
-    Nav.setStatsPosition = function(i)   -- 1 = top-left, 2 = top-right, 3 = bottom-left, 4 = bottom-right
-        local p = STATS_POSITIONS[i]
-        if p then frame.AnchorPoint = p[1]; frame.Position = p[2] end
-    end
-
-    local conn
-    Nav.setStats = function(on)
-        gui.Enabled = on and true or false
-        if conn then conn:Disconnect(); conn = nil end
-        if not on then return end
-        local frames, acc, shown = 0, 0, 0
-        update(0)
-        conn = RunService.RenderStepped:Connect(function(dt)
-            frames = frames + 1; acc = acc + dt
-            if acc >= 0.25 then
-                local inst = frames / acc
-                shown = (shown == 0) and inst or (shown * 0.5 + inst * 0.5)   -- smooth the number so it does not jitter
-                frames, acc = 0, 0
-                update(math.floor(shown + 0.5))
-            end
-        end)
-    end
-
-    -- closing the menu with "x" / Delete destroys it: remove the stats window with it
-    screenGui.Destroying:Connect(function()
-        if conn then conn:Disconnect(); conn = nil end
-        gui:Destroy()
-    end)
-end)()
 
 -- ===================== STARTUP =====================
 spawn(function()
@@ -3046,14 +2912,13 @@ function DyserLib:GetSoundVolume() return uiSoundGroup.Volume end
 function DyserLib:GetToggleKey() return TOGGLE_KEY end
 function DyserLib:SetToggleKey(keyCode) TOGGLE_KEY = keyCode end
 
--- Toolkit: everything the second module needs to build custom pages (the Info, Settings, History and Cursor tabs) in the menu's own style.
--- The tables are shared (not copied), so theme changes (accent color, rainbow...) reach those pages automatically.
+-- Toolkit: everything the second module needs to build custom pages in the menu's own style.
+-- Shared UI helpers and theme tables let the second module follow the menu theme.
 DyserLib.UI = {
     label = label, corner = corner, stroke = stroke, pad = pad,
     bindCursorHover = bindCursorHover, addTT = addTT, playsfx = playsfx,
     Acc = Acc, COLORS = COLORS, FONTS = FONTS, RS = RS, Nav = Nav,
     screenGui = screenGui, uiScale = uiScale, MENU_NAME = MENU_NAME, Track = Track, gradient = gradient,
-    cur = cur,   -- cursor state/API; Module 2 creates and renders all cursor visuals
 }
 
 -- Возвращаем таблицу наружу — это то, что получает пользователь через loadstring(...)()
