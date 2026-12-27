@@ -1322,7 +1322,7 @@ safe("Cursor tab", function()
     local window = screenGui:WaitForChild("MenuWindow")
     local overlayName = "DyserCursorOverlay"
     local cursorOverlay
-    local alwaysOn = cur.alwaysOn == true
+    local screenCursor
 
     -- Remove any previous experimental glyph/skin nodes before rebuilding.
     for _, child in ipairs(cur.frame:GetChildren()) do
@@ -1423,6 +1423,24 @@ safe("Cursor tab", function()
         diamonds[i] = d
     end
 
+    -- Real uploaded texture atlas: one 4x2 sheet contains eight separate cursor skins.
+    -- Replace the asset id after uploading the supplied PNG to Roblox.
+    local CURSOR_TEXTURE = "rbxassetid://PASTE_UPLOADED_IMAGE_ID_HERE"
+    local textureImage = Instance.new("ImageLabel")
+    textureImage.Name = "DyserCursorTexture"
+    textureImage.AnchorPoint = Vector2.new(0.5, 0.5)
+    textureImage.Position = UDim2.fromScale(0.5, 0.5)
+    textureImage.Size = UDim2.fromOffset(54, 54)
+    textureImage.BackgroundTransparency = 1
+    textureImage.BorderSizePixel = 0
+    textureImage.Image = CURSOR_TEXTURE
+    textureImage.ImageTransparency = 0
+    textureImage.ScaleType = Enum.ScaleType.Fit
+    textureImage.ImageRectSize = Vector2.new(384, 512)
+    textureImage.ImageRectOffset = Vector2.new(0, 0)
+    textureImage.ZIndex = 10010
+    textureImage.Parent = skin
+
     local styles = {
         ["Prism Core"] = {outer=true, inner=true, facets=true, glow=true, cross=false},
         ["Cyber Hex"] = {outer=true, inner=false, facets=true, glow=false, cross=true},
@@ -1435,26 +1453,34 @@ safe("Cursor tab", function()
     }
     local styleName = cur.styleName or "Prism Core"
 
+    local styleCells = {
+        ["Prism Core"] = Vector2.new(0, 0),
+        ["Cyber Hex"] = Vector2.new(384, 0),
+        ["Void Eye"] = Vector2.new(768, 0),
+        ["Solar Flare"] = Vector2.new(1152, 0),
+        ["Crystal Orbit"] = Vector2.new(0, 512),
+        ["Quantum Cross"] = Vector2.new(384, 512),
+        ["Neon Core"] = Vector2.new(768, 512),
+        ["Eclipse"] = Vector2.new(1152, 512),
+    }
+
     local function applyStyle(name)
-        local cfg = styles[name] or styles["Prism Core"]
-        styleName = styles[name] and name or "Prism Core"
+        styleName = styleCells[name] and name or "Prism Core"
         cur.styleName = styleName
-
-        outer.Visible = cfg.outer
-        inner.Visible = cfg.inner
-        core.Visible = true
-        for _, d in ipairs(diamonds) do d.Visible = cfg.facets end
-
-        -- Keep the original module's glow and cross parts as part of the skin.
-        cur.glow.Visible = cfg.glow
+        -- The PNG sprites are the actual cursor artwork; hide the old geometric stand-ins.
+        outer.Visible = false
+        inner.Visible = false
+        core.Visible = false
+        for _, d in ipairs(diamonds) do d.Visible = false end
+        cur.glow.Visible = false
         cur.ring.Visible = false
         cur.dot.Visible = false
-        cur.ch.Visible = cfg.cross
-        cur.cv.Visible = cfg.cross
-        cur.ch.Size = UDim2.fromOffset(27, 2)
-        cur.cv.Size = UDim2.fromOffset(2, 27)
-        cur.ch.BackgroundTransparency = 0
-        cur.cv.BackgroundTransparency = 0
+        cur.ch.Visible = false
+        cur.cv.Visible = false
+        textureImage.Visible = true
+        textureImage.Image = CURSOR_TEXTURE
+        textureImage.ImageRectSize = Vector2.new(384, 512)
+        textureImage.ImageRectOffset = styleCells[styleName]
     end
     applyStyle(styleName)
 
@@ -1469,22 +1495,54 @@ safe("Cursor tab", function()
         cursorOverlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
         cursorOverlay.DisplayOrder = 2147483647
         cursorOverlay.Parent = playerGui
-        cur.frame.Parent = cursorOverlay
+
+        -- A second, independent cursor is used only outside the menu.
+        if screenCursor then screenCursor:Destroy() end
+        screenCursor = cur.frame:Clone()
+        screenCursor.Name = "DyserScreenCursor"
+        screenCursor.Visible = false
+        screenCursor.Parent = cursorOverlay
         return cursorOverlay
     end
 
-    local function setAlwaysOn(value)
-        alwaysOn = value == true
-        cur.alwaysOn = alwaysOn
-        if alwaysOn then
-            ensureOverlay()
-        else
-            -- Restore the frame to Module 1's ScreenGui before deleting overlay.
-            cur.frame.Visible = false
-            cur.inside = false
-            cur.frame.Parent = screenGui
-            if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
-            UserInputService.MouseIconEnabled = true
+    local function syncScreenCursor()
+        if not screenCursor or not screenCursor.Parent then return end
+        -- Mirror visual properties from the menu cursor so both cursors share
+        -- one style setting without sharing visibility or position.
+        local sourceObjects = cur.frame:GetDescendants()
+        local targetObjects = screenCursor:GetDescendants()
+        for index, target in ipairs(targetObjects) do
+            local source = sourceObjects[index]
+            if source and source.ClassName == target.ClassName then
+                pcall(function()
+                    if target:IsA("GuiObject") then
+                        target.Size = source.Size
+                        target.Position = source.Position
+                        target.AnchorPoint = source.AnchorPoint
+                        target.Visible = source.Visible
+                        target.BackgroundColor3 = source.BackgroundColor3
+                        target.BackgroundTransparency = source.BackgroundTransparency
+                        target.Rotation = source.Rotation
+                        if target:IsA("ImageLabel") and source:IsA("ImageLabel") then
+                            target.Image = source.Image
+                            target.ImageRectOffset = source.ImageRectOffset
+                            target.ImageRectSize = source.ImageRectSize
+                            target.ImageTransparency = source.ImageTransparency
+                            target.ScaleType = source.ScaleType
+                        end
+                    elseif target:IsA("UIStroke") then
+                        target.Color = source.Color
+                        target.Thickness = source.Thickness
+                        target.Transparency = source.Transparency
+                    elseif target:IsA("UIGradient") then
+                        target.Color = source.Color
+                        target.Rotation = source.Rotation
+                        target.Transparency = source.Transparency
+                    elseif target:IsA("UIScale") then
+                        target.Scale = source.Scale
+                    end
+                end)
+            end
         end
     end
 
@@ -1503,31 +1561,47 @@ safe("Cursor tab", function()
             -- A single scalar multiplier gives a clean uniform breathing pulse.
             scale.Scale = 1 + math.sin(cur.pulseClock * 3.0) * 0.075
 
-            if cur.alwaysOn then
-                local canShow = cur.enabled ~= false and focused
-                    and not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
-                if canShow then
-                    local ok, mousePos = pcall(function()
-                        return UserInputService:GetMouseLocation()
-                    end)
-                    if ok and mousePos then
-                        if not cursorOverlay or not cursorOverlay.Parent then ensureOverlay() end
-                        cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
-                        cur.frame.Visible = true
-                        UserInputService.MouseIconEnabled = false
+            local mouseAvailable = UserInputService.MouseEnabled
+                and not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
+            local canShow = cur.enabled ~= false and focused and mouseAvailable
+            if canShow then
+                local ok, mousePos = pcall(function()
+                    return UserInputService:GetMouseLocation()
+                end)
+                if ok and mousePos then
+                    if not cursorOverlay or not cursorOverlay.Parent or not screenCursor or not screenCursor.Parent then
+                        ensureOverlay()
+                    end
+                    local inset = game:GetService("GuiService"):GetGuiInset()
+                    local wx, wy = window.AbsolutePosition.X, window.AbsolutePosition.Y
+                    local ww, wh = window.AbsoluteSize.X, window.AbsoluteSize.Y
+                    local menuActive = screenGui.Enabled and window.Visible and window.Parent ~= nil
+                    local activeH = wh
+                    local insideMenu = menuActive and mousePos.X >= wx and mousePos.X <= wx + ww
+                        and mousePos.Y >= wy and mousePos.Y <= wy + math.min(wh, activeH)
+
+                    syncScreenCursor()
+                    if insideMenu then
+                        screenCursor.Visible = false
+                        UserInputService.MouseIconEnabled = false -- Module 1 shows the menu cursor.
                     else
-                        cur.frame.Visible = false
-                        UserInputService.MouseIconEnabled = true
+                        screenCursor.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
+                        screenCursor.Visible = true
+                        UserInputService.MouseIconEnabled = false
                     end
                 else
-                    cur.frame.Visible = false
+                    if screenCursor then screenCursor.Visible = false end
                     UserInputService.MouseIconEnabled = true
                 end
+            else
+                if screenCursor then screenCursor.Visible = false end
+                UserInputService.MouseIconEnabled = true
             end
 
             -- Animate every textured element consistently in both display modes.
             if cur.spinEnabled then
                 cur.angle = ((cur.angle or 0) + (cur.spinSpeed or 43200) * dt) % 360
+                textureImage.Rotation = cur.angle * 0.35
                 outer.Rotation = cur.angle
                 inner.Rotation = -cur.angle * 0.65
                 for i, d in ipairs(diamonds) do
@@ -1559,11 +1633,13 @@ safe("Cursor tab", function()
             outerGrad.Rotation = (cur.angle or 0) * 0.7
             innerGrad.Rotation = -(cur.angle or 0) * 0.9
             coreGrad.Rotation = 45 + (cur.angle or 0)
+            syncScreenCursor()
         end)
     end
 
     screenGui.Destroying:Connect(function()
         if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
+        screenCursor = nil
         UserInputService.MouseIconEnabled = true
     end)
 
@@ -1572,13 +1648,13 @@ safe("Cursor tab", function()
         cur.enabled = v
         if not v then
             cur.frame.Visible = false
+            if screenCursor then screenCursor.Visible = false end
             cur.inside = false
             UserInputService.MouseIconEnabled = true
-        elseif cur.alwaysOn then
+        else
             ensureOverlay()
         end
     end })
-    Cursor:AddToggle({ Text = "Always On (Whole Screen)", Default = alwaysOn, Callback = setAlwaysOn })
     Cursor:AddDropdown({ Text = "Cursor Style", Default = 1,
         Options = {"Prism Core", "Cyber Hex", "Void Eye", "Solar Flare", "Crystal Orbit", "Quantum Cross", "Neon Core", "Eclipse"},
         Callback = function(i)
@@ -1607,7 +1683,7 @@ safe("Cursor tab", function()
         cur.rainbow = v
     end })
 
-    if alwaysOn then setAlwaysOn(true) end
+    if cur.enabled ~= false then ensureOverlay() end
 end)
 
 -- ── Slider typing (every slider in the menu) ───────────────────────────
