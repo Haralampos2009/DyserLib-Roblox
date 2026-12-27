@@ -280,6 +280,10 @@ Nav.addTranslations({
     ["History"] = "История",
     ["Themes"] = "Темы",
     ["Cursor"] = "Курсор",
+    ["Player Window"] = "Окно игрока",
+    ["Player Window Key"] = "Клавиша окна игрока",
+    ["Shows the player lookup window in the bottom-left corner. It is shown only while the menu is open and closes with it."] = "Показывает окно поиска игрока в левом нижнем углу. Оно видно только при открытом меню и закрывается вместе с ним.",
+    ["Click, then press the key that switches the player lookup window on or off (works while the menu is open)."] = "Нажмите, затем на клавишу, которая включает и выключает окно поиска игрока (работает при открытом меню).",
     ["Trash"] = "Корзина",
     ["General"] = "Основное",
     ["Main"] = "Главная",
@@ -352,11 +356,6 @@ Nav.addTranslations({
     ["Fewest players"] = "Меньше всего игроков",
     ["Most players"] = "Больше всего игроков",
     ["Stats Window"] = "Окно статистики",
-    ["Stats Position"] = "Позиция окна статистики",
-    ["Top Left"] = "Сверху слева",
-    ["Top Right"] = "Сверху справа",
-    ["Bottom Left"] = "Снизу слева",
-    ["Bottom Right"] = "Снизу справа",
     ["Show Hints"] = "Показывать подсказки",
     ["Move Functions"] = "Перемещение функций",
     ["Sound Enabled"] = "Звук включён",
@@ -443,7 +442,6 @@ Nav.addTranslations({
     ["Rotation speed of the cursor, in degrees per second."] = "Скорость вращения курсора в градусах в секунду.",
     ["Settings of the custom cursor that is shown over the menu."] = "Настройки своего курсора, который показывается над меню.",
     ["Shows FPS, ping, time and session time in the top-left corner."] = "Показывает FPS, пинг, время и время сессии в левом верхнем углу.",
-    ["Which corner of the screen the stats window sits in."] = "В каком углу экрана находится окно статистики.",
     ["Shows the custom cursor while the mouse is over the menu."] = "Показывает свой курсор, пока мышь над меню.",
     ["Size of the dot in the middle."] = "Размер точки в середине.",
     ["Size of the ring around the cursor."] = "Размер кольца вокруг курсора.",
@@ -775,9 +773,6 @@ safe("Settings tab", function()
     Settings:AddSection("Overlay")
     -- small window in the top-left corner: FPS, ping, time, session
     Settings:AddToggle({ Text = "Stats Window", Callback = function(on) Nav.setStats(on) end })
-    -- which corner of the screen that window sits in
-    Settings:AddDropdown({ Text = "Stats Position", Default = 1, Options = { "Top Left", "Top Right", "Bottom Left", "Bottom Right" },
-        Callback = function(i) if Nav.setStatsPosition then Nav.setStatsPosition(i) end end })
 
     Settings:AddSection("Hints")
     -- on: resting the mouse on a tab or function shows what it does. off: no hints are shown anywhere in the menu
@@ -796,6 +791,454 @@ safe("Settings tab", function()
     end })
     Dyser:SetSoundVolume(0.5)
 end)
+
+    -- ── Player window (bottom-left corner of the screen) ───────────────────
+    -- A small window where you type a nickname and see information about that player. It is part of the menu: it is OFF until
+    -- you switch it on in Settings > Player Window, and it closes together with the menu (and comes back when the menu opens
+    -- again, if it is switched on).
+    --   * type a name (or a part of it, a display name or a user ID): a player of this server is shown at once, with live
+    --     health, speed, state, tools, distance, position and the values of the game's leaderboard (leaderstats)
+    --   * press Enter to look up a player who is NOT in this server (names, ID and the Roblox profile)
+    --   * the Roblox profile (created date, friends, followers, groups, past names, avatar, about text, banned, verified) is
+    --     loaded in the background for everybody; it needs game:HttpGet from your executor
+    --   * the list scrolls when it is long; drag the window by its title; click a value to copy it
+    local PlayerWindow = {}
+    local okPlayerWindow, errPlayerWindow = pcall(function()
+                local COLORS, FONTS, Track = UI.COLORS, UI.FONTS, UI.Track
+        local corner, stroke, label = UI.corner, UI.stroke, UI.label
+        local bindCursorHover, playsfx = UI.bindCursorHover, UI.playsfx
+        local Players = game:GetService("Players")
+        local HttpService = game:GetService("HttpService")
+        local lp = Players.LocalPlayer
+        local MAX_HEIGHT = 340   -- the information list never gets taller than this (it scrolls)
+
+        -- the window lives in the menu's own screen gui: it disappears when the menu is closed
+        local old = UI.screenGui:FindFirstChild("DyserPlayerInfo")
+        if old then old:Destroy() end
+        local frame = Instance.new("Frame")
+        frame.Name = "DyserPlayerInfo"; frame.AnchorPoint = Vector2.new(0, 1); frame.Position = UDim2.new(0, 12, 1, -12)
+        frame.Size = UDim2.fromOffset(270, 0); frame.AutomaticSize = Enum.AutomaticSize.Y
+        frame.BorderSizePixel = 0; Track.WindowBG(frame); frame.BackgroundTransparency = 0.04
+        frame.ZIndex = 200; frame.Visible = false   -- off until it is switched on in Settings
+        corner(frame, 8); Track.Stroke(stroke(frame, COLORS.accent, 1.5, 0.25))
+        local layout = Instance.new("UIListLayout", frame); layout.SortOrder = Enum.SortOrder.LayoutOrder; layout.Padding = UDim.new(0, 4)
+        local pad = Instance.new("UIPadding", frame)
+        pad.PaddingLeft = UDim.new(0, 8); pad.PaddingRight = UDim.new(0, 8); pad.PaddingTop = UDim.new(0, 6); pad.PaddingBottom = UDim.new(0, 8)
+        frame.Parent = UI.screenGui
+
+        -- title (drag the window by it)
+        local title = Instance.new("Frame", frame)
+        title.LayoutOrder = 1; title.Size = UDim2.new(1, 0, 0, 18); title.BackgroundTransparency = 1; title.Active = true
+        Track.TextElement(label(title, "TextLabel", { Size = UDim2.new(1, 0, 1, 0), Text = "Player Lookup", TextSize = 12,
+            Font = FONTS.bold, TextColor3 = COLORS.accent, TextXAlignment = Enum.TextXAlignment.Left, Category = "Labels" }))
+        local dragging, dragStart, startPos
+        title.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging, dragStart, startPos = true, input.Position, frame.Position
+            end
+        end)
+        gconnect(UserInputService.InputChanged, function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local d = input.Position - dragStart
+                frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+            end
+        end)
+        gconnect(UserInputService.InputEnded, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+        end)
+
+        -- the box for the nickname
+        local inputRow = Instance.new("Frame", frame)
+        inputRow.LayoutOrder = 2; inputRow.Size = UDim2.new(1, 0, 0, 24); inputRow.BorderSizePixel = 0
+        inputRow.BackgroundColor3 = Color3.fromRGB(8, 8, 10); inputRow.BackgroundTransparency = 0.1
+        corner(inputRow, 4); stroke(inputRow, COLORS.lineLight, 1, 0.15)
+        local box = label(inputRow, "TextBox", { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -16, 1, 0), Text = "",
+            TextSize = 12, Font = Enum.Font.Code, TextColor3 = COLORS.text, TextXAlignment = Enum.TextXAlignment.Left,
+            ClearTextOnFocus = false, Category = "Inputs" })
+        box.PlaceholderText = "Enter a nickname..."; box.PlaceholderColor3 = COLORS.muted
+        bindCursorHover(box)
+
+        -- what is shown: a message, or the information
+        local message = Instance.new("TextLabel", frame)
+        message.LayoutOrder = 3; message.Size = UDim2.new(1, 0, 0, 30); message.BackgroundTransparency = 1
+        message.Font = Enum.Font.Code; message.TextSize = 11; message.TextColor3 = COLORS.muted; message.TextWrapped = true
+        message.Text = "Type a nickname to see information about the player."
+
+        local content = Instance.new("ScrollingFrame", frame)
+        content.LayoutOrder = 4; content.Size = UDim2.new(1, 0, 0, 0); content.BackgroundTransparency = 1; content.BorderSizePixel = 0
+        content.ScrollBarThickness = 3; content.ScrollBarImageColor3 = COLORS.accent; content.ScrollingDirection = Enum.ScrollingDirection.Y
+        content.CanvasSize = UDim2.new(); content.Visible = false
+        local contentLayout = Instance.new("UIListLayout", content)
+        contentLayout.SortOrder = Enum.SortOrder.LayoutOrder; contentLayout.Padding = UDim.new(0, 2)
+        contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()   -- as tall as the list, up to the maximum
+            local h = contentLayout.AbsoluteContentSize.Y
+            content.CanvasSize = UDim2.fromOffset(0, h)
+            content.Size = UDim2.new(1, 0, 0, math.min(h, MAX_HEIGHT, math.max(120, UI.screenGui.AbsoluteSize.Y - 170)))
+        end)
+
+        -- the card: avatar, display name, username
+        local card = Instance.new("Frame", content)
+        card.LayoutOrder = 1; card.Size = UDim2.new(1, 0, 0, 52); card.BorderSizePixel = 0
+        card.BackgroundColor3 = Color3.fromRGB(8, 8, 10); card.BackgroundTransparency = 0.1; corner(card, 4)
+        local avatar = Instance.new("ImageLabel", card)
+        avatar.AnchorPoint = Vector2.new(0, 0.5); avatar.Position = UDim2.new(0, 6, 0.5, 0); avatar.Size = UDim2.fromOffset(40, 40)
+        avatar.BackgroundColor3 = Color3.fromRGB(16, 16, 18); avatar.BorderSizePixel = 0; avatar.ScaleType = Enum.ScaleType.Crop
+        corner(avatar, 6); stroke(avatar, COLORS.lineLight, 1, 0.2)
+        local displayName = label(card, "TextLabel", { Position = UDim2.fromOffset(54, 8), Size = UDim2.new(1, -60, 0, 18), Text = "",
+            TextSize = 13, Font = FONTS.bold, TextColor3 = COLORS.text, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd, Category = "Labels" })
+        local userName = label(card, "TextLabel", { Position = UDim2.fromOffset(54, 27), Size = UDim2.new(1, -60, 0, 16), Text = "",
+            TextSize = 11, Font = Enum.Font.Code, TextColor3 = COLORS.muted, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd, Category = "Labels" })
+
+        -- "key value" rows (a click on a value copies it) and small headers
+        local function makeRow(key, order)
+            local f = Instance.new("Frame", content)
+            f.LayoutOrder = order; f.Size = UDim2.new(1, 0, 0, 22); f.BorderSizePixel = 0
+            f.BackgroundColor3 = Color3.fromRGB(8, 8, 10); f.BackgroundTransparency = 0.1; corner(f, 3)
+            label(f, "TextLabel", { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(0.34, 0, 1, 0), Text = key, TextSize = 11,
+                Font = FONTS.default, TextColor3 = COLORS.text, TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd, Category = "Labels" })
+            local v = label(f, "TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 0), Size = UDim2.new(0.64, -8, 1, 0),
+                Text = "-", TextSize = 11, Font = Enum.Font.Code, TextColor3 = COLORS.accent, TextXAlignment = Enum.TextXAlignment.Right,
+                TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = false, Category = "Labels" })
+            Track.TextElement(v)
+            bindCursorHover(v)
+            v.MouseButton1Click:Connect(function()
+                local copy = (typeof(setclipboard) == "function" and setclipboard) or (typeof(toclipboard) == "function" and toclipboard)
+                local text = v:GetAttribute("Copy") or v.Text   -- long values keep their full text in the "Copy" attribute
+                if copy and text ~= "-" and text ~= "..." then pcall(copy, text); playsfx("click") end
+            end)
+            return f, v
+        end
+        local function makeHeader(text, order)
+            local f = Instance.new("Frame", content)
+            f.LayoutOrder = order; f.Size = UDim2.new(1, 0, 0, 18); f.BackgroundTransparency = 1
+            Track.TextElement(label(f, "TextLabel", { Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 1, 0), Text = text,
+                TextSize = 11, Font = FONTS.bold, TextColor3 = COLORS.accent, TextXAlignment = Enum.TextXAlignment.Left, Category = "Labels" }))
+            return f
+        end
+
+        -- the list: headers start with "#"; server = only for a player who is in this server
+        local SPEC = {
+            { "#Account" },
+            { "Status" }, { "User ID" }, { "Created" }, { "Account Age" }, { "Friend" }, { "Friends" }, { "Followers" }, { "Following" },
+            { "Banned" }, { "Verified" }, { "Past Names" }, { "Groups" }, { "Avatar" }, { "About" },
+            { "#In this server", server = true },
+            { "Membership", server = true }, { "Language", server = true }, { "Team", server = true }, { "Equipped", server = true },
+            { "Backpack", server = true }, { "Accessories", server = true },
+            { "#Character (live)", server = true },
+            { "Health", server = true }, { "Walk Speed", server = true }, { "Jump", server = true }, { "Rig Type", server = true },
+            { "State", server = true }, { "Speed", server = true }, { "Floor", server = true }, { "Sitting", server = true },
+            { "Distance", server = true }, { "Position", server = true },
+        }
+        local values, rowFrames, serverKeys = {}, {}, {}
+        for i, entry in ipairs(SPEC) do
+            local key = entry[1]
+            if key:sub(1, 1) == "#" then rowFrames[key] = makeHeader(key:sub(2), i + 1)
+            else rowFrames[key], values[key] = makeRow(key, i + 1) end
+            if entry.server then serverKeys[#serverKeys + 1] = key end
+        end
+        local statsHeader = makeHeader("Game stats (leaderboard)", 500)
+        local statRows = {}   -- the values of the player's leaderstats, one row per stat
+
+        -- ---------- asking Roblox ----------
+        local function getJson(url)
+            local ok, body = pcall(function() return game:HttpGet(url) end)
+            if not ok then return nil end
+            local okJson, data = pcall(function() return HttpService:JSONDecode(body) end)
+            return okJson and data or nil
+        end
+
+        -- user id from a username: Roblox's own function first, then the web API (needs request / http_request)
+        local function userIdFromName(name)
+            local ok, id = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
+            if ok and id then return id end
+            local reason = tostring(id)
+            local req = (typeof(request) == "function" and request) or (typeof(http_request) == "function" and http_request)
+                or (typeof(syn) == "table" and syn.request) or nil
+            if req then
+                local ok2, res = pcall(req, { Url = "https://users.roblox.com/v1/usernames/users", Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = HttpService:JSONEncode({ usernames = { name }, excludeBannedUsers = false }) })
+                if ok2 and type(res) == "table" and res.Body then
+                    local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+                    local u = okJson and data and data.data and data.data[1]
+                    if u and u.id then return u.id, nil, u.name, u.displayName end
+                    reason = "no such user"
+                end
+            end
+            return nil, reason
+        end
+
+        -- ---------- the shown player ----------
+        local target   -- { player = Player } for someone in this server, or { userId, name, display } for someone who is not
+        local refresh
+
+        local function showMessage(text)
+            target = nil
+            content.Visible = false
+            message.Text = text; message.Visible = true
+        end
+
+        -- the Roblox profile of a player, loaded step by step in the background; every step updates the window
+        local function loadProfile(t, id)
+            local prof = { loaded = {} }
+            t.profile = prof
+            task.spawn(function()
+                local function step(key, url, handler)
+                    if target ~= t then return false end   -- another player was chosen: stop asking
+                    local data = getJson(url)
+                    pcall(handler, data)
+                    prof.loaded[key] = true
+                    if target == t then refresh() end
+                    return true
+                end
+                local base = "https://users.roblox.com/v1/users/" .. id
+                step("user", base, function(d)
+                    if not d then return end
+                    prof.created, prof.banned, prof.verified, prof.about = d.created, d.isBanned, d.hasVerifiedBadge, d.description
+                    if not t.player then   -- the names of a player who is not in the server
+                        t.name, t.display = d.name or t.name, d.displayName or t.display
+                        if target == t then displayName.Text = t.display; userName.Text = "@" .. t.name end
+                    end
+                end)
+                step("friends", "https://friends.roblox.com/v1/users/" .. id .. "/friends/count", function(d) prof.friends = d and d.count end)
+                step("followers", "https://friends.roblox.com/v1/users/" .. id .. "/followers/count", function(d) prof.followers = d and d.count end)
+                step("following", "https://friends.roblox.com/v1/users/" .. id .. "/followings/count", function(d) prof.following = d and d.count end)
+                step("names", base .. "/username-history?limit=10&sortOrder=Desc", function(d)
+                    if not (d and d.data) then return end
+                    local names = {}
+                    for _, n in ipairs(d.data) do names[#names + 1] = n.name end
+                    prof.pastNames = #names > 0 and table.concat(names, ", ") or "none"
+                end)
+                step("groups", "https://groups.roblox.com/v2/users/" .. id .. "/groups/roles", function(d)
+                    if not (d and d.data) then return end
+                    local names = {}
+                    for _, g in ipairs(d.data) do names[#names + 1] = g.group and g.group.name or "?" end
+                    prof.groupCount = #d.data
+                    prof.groupNames = table.concat(names, ", ")
+                    prof.firstGroup = names[1]
+                end)
+                step("avatar", "https://avatar.roblox.com/v1/users/" .. id .. "/avatar", function(d)
+                    if not d then return end
+                    prof.avatar = (d.playerAvatarType or "?") .. " · " .. tostring(d.assets and #d.assets or 0) .. " items"
+                end)
+            end)
+        end
+
+        local function fill(t)
+            target = t
+            message.Visible = false; content.Visible = true
+            local id = t.player and t.player.UserId or t.userId
+            avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(id) .. "&w=150&h=150"
+            displayName.Text = t.player and t.player.DisplayName or t.display
+            userName.Text = "@" .. (t.player and t.player.Name or t.name)
+            values["User ID"].Text = tostring(id)
+            values["Friend"].Text = "..."
+            task.spawn(function()
+                if id == lp.UserId then values["Friend"].Text = "that is you"; return end
+                local ok, isFriend = pcall(function() return lp:IsFriendsWith(id) end)
+                if target == t then values["Friend"].Text = ok and (isFriend and "Yes" or "No") or "-" end
+            end)
+            loadProfile(t, id)
+        end
+
+        -- the date "2015-03-04T12:34:56Z" as a number of days ago
+        local function daysSince(iso)
+            local y, m, d = tostring(iso):match("(%d+)-(%d+)-(%d+)")
+            if not y then return nil end
+            local ok, stamp = pcall(os.time, { year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })
+            return ok and stamp and math.max(0, math.floor((os.time() - stamp) / 86400)) or nil
+        end
+
+        local function setLong(valueLabel, full, maxLen)   -- a long text is cut for the window; a click copies all of it
+            full = tostring(full):gsub("%s+", " ")
+            valueLabel.Text = #full > maxLen and (full:sub(1, maxLen - 3) .. "...") or full
+            valueLabel:SetAttribute("Copy", full)
+        end
+
+        local function updateStats(p)   -- one row for every value in the player's "leaderstats" folder
+            local seen, count = {}, 0
+            local folder = p and p:FindFirstChild("leaderstats")
+            for _, v in ipairs(folder and folder:GetChildren() or {}) do
+                if v:IsA("ValueBase") then
+                    seen[v.Name] = true; count = count + 1
+                    local row = statRows[v.Name]
+                    if not row then
+                        local f, val = makeRow(v.Name, 500 + count)
+                        row = { frame = f, value = val }; statRows[v.Name] = row
+                    end
+                    row.frame.Visible = true
+                    row.value.Text = tostring(v.Value)
+                end
+            end
+            for name, row in pairs(statRows) do if not seen[name] then row.frame.Visible = false end end
+            statsHeader.Visible = count > 0
+        end
+
+        refresh = function()
+            local t = target
+            if not t then return end
+            local p = t.player
+            if p and not p.Parent then   -- the player left: keep what is known about them
+                t.userId, t.name, t.display, t.player = p.UserId, p.Name, p.DisplayName, nil
+                p = nil
+            end
+            values["Status"].Text = p and "in this server" or "not in this server"
+            for _, key in ipairs(serverKeys) do rowFrames[key].Visible = p ~= nil end
+            if not p then statsHeader.Visible = false; for _, row in pairs(statRows) do row.frame.Visible = false end end
+
+            -- from the Roblox profile (everybody): "..." while it loads, "-" when Roblox has nothing
+            local prof = t.profile
+            local function loaded(step) return prof and prof.loaded[step] end
+            local function shown(step, value, format)
+                if not loaded(step) then return "..." end
+                if value == nil then return "-" end
+                return format and format(value) or tostring(value)
+            end
+            local yesNo = function(v) return v and "Yes" or "No" end
+            values["Created"].Text = shown("user", prof and prof.created, function(v) return tostring(v):sub(1, 10) end)
+            local createdDays = prof and prof.created and daysSince(prof.created)
+            if p then
+                values["Account Age"].Text = string.format("%d days (%.1f years)", p.AccountAge, p.AccountAge / 365.25)
+            elseif createdDays then
+                values["Account Age"].Text = string.format("%d days (%.1f years)", createdDays, createdDays / 365.25)
+            else
+                values["Account Age"].Text = loaded("user") and "-" or "..."
+            end
+            values["Friends"].Text = shown("friends", prof and prof.friends)
+            values["Followers"].Text = shown("followers", prof and prof.followers)
+            values["Following"].Text = shown("following", prof and prof.following)
+            values["Banned"].Text = shown("user", prof and prof.banned, yesNo)
+            values["Verified"].Text = shown("user", prof and prof.verified, yesNo)
+            values["Avatar"].Text = shown("avatar", prof and prof.avatar)
+            if loaded("names") then setLong(values["Past Names"], prof.pastNames or "-", 34) else values["Past Names"].Text = "..." end
+            if loaded("groups") then
+                if prof.groupCount then
+                    setLong(values["Groups"], prof.groupCount .. (prof.firstGroup and (" · " .. prof.firstGroup) or ""), 34)
+                    values["Groups"]:SetAttribute("Copy", prof.groupNames ~= "" and prof.groupNames or "none")
+                else values["Groups"].Text = "-" end
+            else values["Groups"].Text = "..." end
+            if loaded("user") then
+                local about = prof.about
+                if about and about:gsub("%s", "") ~= "" then setLong(values["About"], about, 34) else values["About"].Text = "empty" end
+            else values["About"].Text = "..." end
+
+            -- live values (only for a player in this server)
+            if p then
+                values["Membership"].Text = p.MembershipType == Enum.MembershipType.Premium and "Premium" or "None"
+                local okLocale, locale = pcall(function() return p.LocaleId end)
+                values["Language"].Text = okLocale and tostring(locale) or "-"
+                values["Team"].Text = (p.Team and p.Team.Name) or "none"
+                local backpack = p:FindFirstChildOfClass("Backpack")
+                values["Backpack"].Text = backpack and (#backpack:GetChildren() .. " tools") or "-"
+                local character = p.Character
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                local root = character and character:FindFirstChild("HumanoidRootPart")
+                local tool = character and character:FindFirstChildOfClass("Tool")
+                values["Equipped"].Text = tool and tool.Name or "nothing"
+                values["Accessories"].Text = humanoid and tostring(#humanoid:GetAccessories()) or "-"
+                values["Health"].Text = humanoid and string.format("%d / %d", math.floor(humanoid.Health + 0.5), math.floor(humanoid.MaxHealth + 0.5)) or "-"
+                values["Walk Speed"].Text = humanoid and string.format("%.1f", humanoid.WalkSpeed) or "-"
+                values["Jump"].Text = humanoid and (humanoid.UseJumpPower and string.format("%.1f (power)", humanoid.JumpPower)
+                    or string.format("%.1f (height)", humanoid.JumpHeight)) or "-"
+                values["Rig Type"].Text = humanoid and humanoid.RigType.Name or "-"
+                local okState, state = pcall(function() return humanoid:GetState().Name end)
+                values["State"].Text = (humanoid and okState) and state or "-"
+                values["Speed"].Text = root and string.format("%.1f studs/s", root.AssemblyLinearVelocity.Magnitude) or "-"
+                values["Floor"].Text = humanoid and humanoid.FloorMaterial.Name or "-"
+                values["Sitting"].Text = humanoid and (humanoid.Sit and ("Yes" .. (humanoid.SeatPart and (" (" .. humanoid.SeatPart.Name .. ")") or "")) or "No") or "-"
+                values["Position"].Text = root and string.format("%.0f, %.0f, %.0f", root.Position.X, root.Position.Y, root.Position.Z) or "-"
+                local mine = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+                values["Distance"].Text = (root and mine) and string.format("%.0f studs", (root.Position - mine.Position).Magnitude) or "-"
+                updateStats(p)
+            end
+        end
+        task.spawn(function()
+            while frame.Parent do
+                if frame.Visible and UI.screenGui.Enabled and target then pcall(refresh) end   -- nothing is updated while the window is hidden
+                task.wait(0.3)
+            end
+        end)
+
+        -- ---------- finding the player ----------
+        local function findInServer(query)
+            local q = query:lower()
+            local byId = tonumber(q) and Players:GetPlayerByUserId(tonumber(q))
+            if byId then return byId end
+            local prefix, part
+            for _, p in ipairs(Players:GetPlayers()) do
+                local n, d = p.Name:lower(), p.DisplayName:lower()
+                if n == q or d == q then return p end
+                if not prefix and (n:sub(1, #q) == q or d:sub(1, #q) == q) then prefix = p end
+                if not part and (n:find(q, 1, true) or d:find(q, 1, true)) then part = p end
+            end
+            return prefix or part
+        end
+
+        local function lookupOffline(name)   -- a player who is not in this server (asks Roblox, so it takes a moment)
+            showMessage('Searching for "' .. name .. '"...')
+            task.spawn(function()
+                local id, reason, foundName, foundDisplay
+                if tonumber(name) then id = tonumber(name) else id, reason, foundName, foundDisplay = userIdFromName(name) end
+                if box.Text:match("^%s*(.-)%s*$") ~= name then return end   -- the box was changed meanwhile
+                if not id then
+                    showMessage('"' .. name .. '" was not found on Roblox' .. (reason and (" (" .. tostring(reason) .. ")") or "") .. ". Type the exact username.")
+                    return
+                end
+                local okInfo, infos = pcall(function() return Players:GetUserInfosByUserIdsAsync({ id }) end)
+                local info = okInfo and infos and infos[1]
+                fill({ userId = id, name = (info and info.Username) or foundName or name, display = (info and info.DisplayName) or foundDisplay or name })
+                refresh()
+            end)
+        end
+
+        box:GetPropertyChangedSignal("Text"):Connect(function()
+            local q = box.Text:match("^%s*(.-)%s*$")
+            if q == "" then showMessage("Type a nickname to see information about the player."); return end
+            local p = findInServer(q)
+            if p then
+                if not (target and target.player == p) then fill({ player = p }) end
+                refresh()
+            else
+                showMessage('Nobody in this server matches "' .. q .. '". Press Enter to look the name up on Roblox.')
+            end
+        end)
+        box.FocusLost:Connect(function(enter)
+            if not enter then return end
+            local q = box.Text:match("^%s*(.-)%s*$")
+            if q ~= "" and not findInServer(q) then lookupOffline(q) end
+        end)
+
+        PlayerWindow.setVisible = function(on) frame.Visible = on and true or false end
+        PlayerWindow.frame = frame
+    end)
+    if not okPlayerWindow then warn("[Dyser] The player window could not be built: " .. tostring(errPlayerWindow)) end
+
+    -- Settings > Player Window: an on / off switch, and a key that does the same (a "keybutton": click it, then press the key)
+    do
+        local Settings = Nav and Nav.settingsTab
+        if Settings and PlayerWindow.setVisible then
+            Settings:AddSection("Player Window")
+            -- off until you switch it on; it is shown only while the menu is open
+            Settings:AddToggle({ Text = "Player Window", Default = false, Callback = function(on) PlayerWindow.setVisible(on) end })
+            PlayerWindow.key = Enum.KeyCode.RightControl
+            Settings:AddRebind({ Text = "Player Window Key", Default = PlayerWindow.key, Callback = function(keyCode) PlayerWindow.key = keyCode end })
+            -- the key button gets the same "keycap" look as the other key buttons
+            pcall(function()
+                local rows = {}
+                for _, c in ipairs(Settings:GetPage():GetChildren()) do if c:IsA("Frame") then rows[#rows + 1] = c end end
+                local keyButton = rows[#rows] and rows[#rows]:FindFirstChildWhichIsA("TextButton")
+                if keyButton and Nav.styleKeyButton then Nav.styleKeyButton(keyButton) end
+            end)
+            gconnect(UserInputService.InputBegan, function(input, processed)
+                if processed or not PlayerWindow.key or input.KeyCode ~= PlayerWindow.key then return end
+                if not UI.screenGui.Enabled then return end   -- the window belongs to the menu: nothing happens while it is closed
+                Dyser:SetToggle("Player Window", not Dyser:GetToggleState("Player Window"))   -- flips the switch in Settings too
+            end)
+        end
+    end
 
 -- ── History tab ────────────────────────────────────────────────────────
 -- Every action the menu records (toggles, sliders, colors, ...) with a revert button. The library keeps the log;
@@ -2249,6 +2692,8 @@ safe("Hints", function()
         ["History"] = "Everything you changed in the menu. Press Revert next to an entry to undo it.",
         ["Themes"] = "Colors, transparency, rainbow and text sizes of the menu.",
         ["Cursor"] = "Settings of the custom cursor that is shown over the menu.",
+        ["Player Window"] = "Shows the player lookup window in the bottom-left corner. It is shown only while the menu is open and closes with it.",
+        ["Player Window Key"] = "Click, then press the key that switches the player lookup window on or off (works while the menu is open).",
 
         -- Themes
         ["Bubble Theme"] = "Turns on the decorative bubbles on buttons and tabs.",
@@ -2280,7 +2725,6 @@ safe("Hints", function()
         ["Allow Off-Screen Drag"] = "On: the menu can be dragged partly outside the screen. Off: it always stays fully inside.",
         ["Rejoin"] = "Rejoins this game: the same server if other players are in it, otherwise a fresh server.",
         ["Stats Window"] = "Shows FPS, ping, time and session time in the top-left corner.",
-        ["Stats Position"] = "Which corner of the screen the stats window sits in.",
         ["Hop To"] = "Which free server Server Hop picks: a random one, the emptiest or the fullest.",
         ["Server Hop"] = "Leaves this server and joins another public server of this game that is not full.",
         ["Move Functions"] = "On: hold Left Shift and drag a function to move it, or drop it on a tab. Off: nothing can be moved.",
