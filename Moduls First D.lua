@@ -549,19 +549,197 @@ window.Size=UDim2.new(MENU_SIZE.x,0,MENU_SIZE.y,0); window.BorderSizePixel=0; wi
 Track.WindowBG(window)
 table.insert(Elems.windowFrame, window)
 
--- ===================== HOVER SOUND HOOKS =====================
--- Module 1 does not create, display, animate, or control any custom cursor.
--- This helper is retained only for the menu's existing hover/focus sounds.
-local function bindCursorHover(obj)
-    obj.MouseEnter:Connect(function()
-        playsfx("hover")
-    end)
-    if obj:IsA("TextBox") then
-        obj.Focused:Connect(function()
-            playsfx("click")
-        end)
+-- ===================== CUSTOM CURSOR =====================
+local cur = {}
+
+cur.frame = Instance.new("Frame", screenGui)
+cur.frame.Size = UDim2.fromOffset(1,1)
+cur.frame.BackgroundTransparency = 1
+cur.frame.BorderSizePixel = 0
+cur.frame.ZIndex = 9999
+cur.frame.Visible = false
+cur.frame.Active = false
+
+cur.glow = Instance.new("Frame", cur.frame)
+cur.glow.Size = UDim2.fromOffset(44,44)
+cur.glow.AnchorPoint = Vector2.new(.5,.5)
+cur.glow.Position = UDim2.fromOffset(0,0)
+cur.glow.BackgroundColor3 = COLORS.accent
+cur.glow.BackgroundTransparency = .8
+cur.glow.BorderSizePixel = 0; cur.glow.ZIndex = 9997
+Instance.new("UICorner",cur.glow).CornerRadius = UDim.new(1,0)
+table.insert(Acc.bgs, cur.glow)
+
+cur.ring = Instance.new("Frame", cur.frame)
+cur.ring.Size = UDim2.fromOffset(22,22)
+cur.ring.AnchorPoint = Vector2.new(.5,.5)
+cur.ring.Position = UDim2.fromOffset(0,0)
+cur.ring.BackgroundTransparency = 1
+cur.ring.BorderSizePixel = 0; cur.ring.ZIndex = 9998
+Instance.new("UICorner",cur.ring).CornerRadius = UDim.new(1,0)
+cur.stroke = Instance.new("UIStroke", cur.ring)
+cur.stroke.Thickness = 1.5
+cur.stroke.Color = COLORS.accent
+cur.stroke.Transparency = 0
+table.insert(Acc.strokes, cur.stroke)
+
+cur.dot = Instance.new("Frame", cur.frame)
+cur.dot.Size = UDim2.fromOffset(4,4)
+cur.dot.AnchorPoint = Vector2.new(.5,.5)
+cur.dot.Position = UDim2.fromOffset(0,0)
+cur.dot.BackgroundColor3 = COLORS.accent
+cur.dot.BorderSizePixel = 0; cur.dot.ZIndex = 9999
+Instance.new("UICorner",cur.dot).CornerRadius = UDim.new(1,0)
+table.insert(Acc.bgs, cur.dot)
+
+cur.ch = Instance.new("Frame", cur.frame)
+cur.ch.Size = UDim2.fromOffset(16,2)
+cur.ch.AnchorPoint = Vector2.new(.5,.5)
+cur.ch.Position = UDim2.fromOffset(0,0)
+cur.ch.BackgroundColor3 = COLORS.accent
+cur.ch.BorderSizePixel = 0; cur.ch.ZIndex = 9999
+Instance.new("UICorner",cur.ch).CornerRadius = UDim.new(1,0)
+table.insert(Acc.bgs, cur.ch)
+
+cur.cv = Instance.new("Frame", cur.frame)
+cur.cv.Size = UDim2.fromOffset(2,16)
+cur.cv.AnchorPoint = Vector2.new(.5,.5)
+cur.cv.Position = UDim2.fromOffset(0,0)
+cur.cv.BackgroundColor3 = COLORS.accent
+cur.cv.BorderSizePixel = 0; cur.cv.ZIndex = 9999
+Instance.new("UICorner",cur.cv).CornerRadius = UDim.new(1,0)
+table.insert(Acc.bgs, cur.cv)
+
+cur.inside = false
+cur.enabled = true
+cur.hovering = false
+cur.clickAnim = false
+cur.spinEnabled = false
+cur.spinSpeed = 120
+cur.angle = 0
+cur.rainbow = false
+cur.rainbowHue = 0
+cur.rainbowSpeed = 0.4
+
+local ui = {}
+ui.rainbow = false
+ui.rainbowHue = 0
+ui.rainbowSpeed = 0.4
+ui.savedAccentColor = COLORS.accent
+
+local function cursorHover(state)
+    cur.hovering = state
+    if cur.clickAnim then return end
+    if state then
+        TweenService:Create(cur.ring,TweenInfo.new(.15, Enum.EasingStyle.Sine),{Size=UDim2.fromOffset(28,28)}):Play()
+        TweenService:Create(cur.stroke,TweenInfo.new(.15, Enum.EasingStyle.Sine),{Transparency=.5}):Play()
+    else
+        TweenService:Create(cur.ring,TweenInfo.new(.15, Enum.EasingStyle.Sine),{Size=UDim2.fromOffset(22,22)}):Play()
+        TweenService:Create(cur.stroke,TweenInfo.new(.15, Enum.EasingStyle.Sine),{Transparency=0}):Play()
     end
 end
+
+local function bindCursorHover(obj)
+    obj.MouseEnter:Connect(function() 
+        cursorHover(true)
+        playsfx("hover")
+    end)
+    obj.MouseLeave:Connect(function() 
+        cursorHover(false) 
+    end)
+    if obj:IsA("TextBox") then
+        obj.Focused:Connect(function() 
+            cursorHover(true)
+            playsfx("click")
+        end)
+        obj.FocusLost:Connect(function() cursorHover(false) end)
+    end
+end
+
+local function cursorPulse()
+    if cur.clickAnim then return end
+    cur.clickAnim = true
+    TweenService:Create(cur.ring,TweenInfo.new(.08),{Size=UDim2.fromOffset(30,30)}):Play()
+    TweenService:Create(cur.glow,TweenInfo.new(.08),{BackgroundTransparency=.55}):Play()
+    TweenService:Create(cur.dot, TweenInfo.new(.08),{Size=UDim2.fromOffset(7,7)}):Play()
+    task.delay(.08,function()
+        local targetRingSize = cur.hovering and 28 or 22
+        TweenService:Create(cur.ring,TweenInfo.new(.2,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Size=UDim2.fromOffset(targetRingSize,targetRingSize)}):Play()
+        TweenService:Create(cur.glow,TweenInfo.new(.2),{BackgroundTransparency=.8}):Play()
+        TweenService:Create(cur.dot, TweenInfo.new(.2,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Size=UDim2.fromOffset(4,4)}):Play()
+        cur.clickAnim = false
+    end)
+end
+
+table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
+    if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+        if cur.inside then
+            cur.inside = false
+            cur.frame.Visible = false
+            UserInputService.MouseIconEnabled = true
+        end
+        return
+    end
+
+    if not cur.enabled then return end
+    if not screenGui.Enabled then
+        if cur.inside then
+            cur.inside = false
+            cur.frame.Visible = false
+            UserInputService.MouseIconEnabled = true
+        end
+        return
+    end
+
+    local ok,mp = pcall(function() return UserInputService:GetMouseLocation() end)
+    if not ok then return end
+    local inset = game:GetService("GuiService"):GetGuiInset()
+    local wx = window.AbsolutePosition.X
+    local wy = window.AbsolutePosition.Y + inset.Y
+    local ww = window.AbsoluteSize.X
+    local wh = window.AbsoluteSize.Y
+    local activeH = isMin and SIZES.topBar or wh
+    
+    local inside = window.Visible and screenGui.Enabled
+        and mp.X >= wx and mp.X <= wx+ww
+        and mp.Y >= wy and mp.Y <= wy+activeH
+
+    if inside then
+        cur.frame.Position = UDim2.fromOffset(mp.X, mp.Y)
+        if not cur.frame.Visible then cur.frame.Visible = true end
+        if not cur.inside then
+            cur.inside = true
+            UserInputService.MouseIconEnabled = false
+        end
+        if cur.spinEnabled then
+            cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
+            cur.ring.Rotation = cur.angle
+            cur.ch.Rotation  = cur.angle
+            cur.cv.Rotation  = cur.angle
+        end
+        if cur.rainbow then
+            cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
+            local c = Color3.fromHSV(cur.rainbowHue, 1, 1)
+            cur.glow.BackgroundColor3 = c
+            cur.dot.BackgroundColor3  = c
+            cur.ch.BackgroundColor3   = c
+            cur.cv.BackgroundColor3   = c
+            cur.stroke.Color          = c
+        end
+    else
+        if cur.inside then
+            cur.inside = false
+            cur.frame.Visible = false
+            UserInputService.MouseIconEnabled = true
+        end
+    end
+end))
+
+table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
+    if not ui.rainbow then return end
+    ui.rainbowHue = (ui.rainbowHue + dt * ui.rainbowSpeed) % 1
+    setAccent(Color3.fromHSV(ui.rainbowHue, 1, 1))
+end))
 
 local windowStroke = stroke(window,COLORS.accent,1,.35)
 Track.Stroke(windowStroke)
@@ -1954,7 +2132,7 @@ end))
 
 -- ===================== CLOSE =====================
 table.insert(scriptConnections,closeBtn.MouseButton1Click:Connect(function()
-    playsfx("click")
+    playsfx("click"); UserInputService.MouseIconEnabled = true
     for _,c in ipairs(scriptConnections) do if c and c.Connected then c:Disconnect() end end
     table.clear(scriptConnections)
     if screenGui then screenGui:Destroy() end
@@ -2081,6 +2259,7 @@ end))
 
 -- ===================== TOGGLE KEY =====================
 table.insert(scriptConnections,UserInputService.InputBegan:Connect(function(input,proc)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 and cur.inside then cursorPulse() end
     if input.UserInputType~=Enum.UserInputType.Keyboard then return end
     if input.KeyCode==Enum.KeyCode.Delete then
         if not screenGui or not screenGui.Parent then return end
@@ -2088,6 +2267,7 @@ table.insert(scriptConnections,UserInputService.InputBegan:Connect(function(inpu
         table.clear(scriptConnections)
         local killTween=TweenService:Create(window,TweenInfo.new(.35,Enum.EasingStyle.Back,Enum.EasingDirection.In),
             {Size=UDim2.new(0,0,0,0),Position=UDim2.new(MENU_POS.x+MENU_SIZE.x/2,0,MENU_POS.y+MENU_SIZE.y/2,0)})
+        UserInputService.MouseIconEnabled = true
         killTween:Play(); killTween.Completed:Wait()
         if screenGui then screenGui:Destroy() end
         return
@@ -2128,6 +2308,7 @@ table.insert(scriptConnections,UserInputService.InputBegan:Connect(function(inpu
             local t=TweenService:Create(window,TweenInfo.new(.55,Enum.EasingStyle.Quint,Enum.EasingDirection.In),
              {Size=UDim2.new(MENU_SIZE.x,0,0,0),Position=UDim2.new(MENU_POS.x,0,MENU_POS.y+.1,0)})
             t:Play(); t.Completed:Wait(); screenGui.Enabled=false
+            UserInputService.MouseIconEnabled=true; cur.inside=false; if cur.frame then cur.frame.Visible=false end
         else
             local tgt
             if isMin then
@@ -2229,6 +2410,7 @@ if UserInputService.TouchEnabled then
             local t=TweenService:Create(window,TweenInfo.new(.55,Enum.EasingStyle.Quint,Enum.EasingDirection.In),
              {Size=UDim2.new(MENU_SIZE.x,0,0,0),Position=UDim2.new(MENU_POS.x,0,MENU_POS.y+.1,0)})
             t:Play(); t.Completed:Wait(); screenGui.Enabled=false
+            UserInputService.MouseIconEnabled=true; cur.inside=false; if cur.frame then cur.frame.Visible=false end
         else
             local tgt
             if isMaxed then
@@ -2912,13 +3094,14 @@ function DyserLib:GetSoundVolume() return uiSoundGroup.Volume end
 function DyserLib:GetToggleKey() return TOGGLE_KEY end
 function DyserLib:SetToggleKey(keyCode) TOGGLE_KEY = keyCode end
 
--- Toolkit: everything the second module needs to build custom pages in the menu's own style.
--- Shared UI helpers and theme tables let the second module follow the menu theme.
+-- Toolkit: everything the second module needs to build custom pages (the Info, Settings, History and Cursor tabs) in the menu's own style.
+-- The tables are shared (not copied), so theme changes (accent color, rainbow...) reach those pages automatically.
 DyserLib.UI = {
     label = label, corner = corner, stroke = stroke, pad = pad,
     bindCursorHover = bindCursorHover, addTT = addTT, playsfx = playsfx,
     Acc = Acc, COLORS = COLORS, FONTS = FONTS, RS = RS, Nav = Nav,
     screenGui = screenGui, uiScale = uiScale, MENU_NAME = MENU_NAME, Track = Track, gradient = gradient,
+    cur = cur,   -- state of the custom cursor (the cursor itself is drawn by the library; the Cursor tab edits this table)
 }
 
 -- Возвращаем таблицу наружу — это то, что получает пользователь через loadstring(...)()
