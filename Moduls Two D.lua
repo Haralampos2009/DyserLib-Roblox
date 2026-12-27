@@ -1319,6 +1319,7 @@ safe("Cursor tab", function()
     local RunService = game:GetService("RunService")
     local Players = game:GetService("Players")
     local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+    local window = screenGui:WaitForChild("MenuWindow")
     local overlayName = "DyserCursorOverlay"
     local cursorOverlay
     local alwaysOn = cur.alwaysOn ~= false
@@ -1343,15 +1344,13 @@ safe("Cursor tab", function()
         glyph.Visible = false
         glyph.Parent = cur.frame
     end
+    -- Use plain ASCII symbols supported by Roblox's built-in Gotham font.
+    -- Decorative Unicode symbols are intentionally excluded: unsupported glyphs render blank on some clients.
     local glyphStyles = {
-        ["Cyber"] = "⌘", ["Neon Ring"] = "◎", ["Crosshair"] = "⊕",
-        ["Minimal Dot"] = "●", ["Diamond"] = "◆", ["Star"] = "✦",
-        ["Heart"] = "♥", ["Spark"] = "✧", ["Arrow"] = "➤",
-        ["Crown"] = "♛", ["Target"] = "◉", ["Flame"] = "♨",
-        ["Orbit"] = "۞", ["Pixel"] = "▣", ["Tech Grid"] = "▦",
-        ["Comet"] = "☄", ["Flower"] = "✿", ["Lightning"] = "ϟ",
-        ["Moon"] = "☾", ["Gear"] = "⚙", ["Snowflake"] = "❄",
-        ["Waves"] = "≋", ["Triangle"] = "▲", ["Infinity"] = "∞",
+        ["Cyber"] = "@", ["Neon Ring"] = "O", ["Crosshair"] = "+",
+        ["Minimal Dot"] = ".", ["Diamond"] = "<>", ["Star"] = "*",
+        ["Arrow"] = ">", ["Target"] = "#", ["Orbit"] = "0",
+        ["Pixel"] = "[ ]", ["Lightning"] = "Z", ["Infinity"] = "8",
     }
     local glyphAngle = 0
     local pulseClock = 0
@@ -1417,20 +1416,45 @@ safe("Cursor tab", function()
             UserInputService.MouseIconEnabled = true
         end)
         gconnect(RunService.RenderStepped, function(dt)
-            if not cur.alwaysOn then return end
             if not cur.enabled or not focused or (UserInputService.TouchEnabled and not UserInputService.MouseEnabled) then
-                cur.frame.Visible = false
+                if cur.frame.Visible then cur.frame.Visible = false end
+                cur.inside = false
                 UserInputService.MouseIconEnabled = true
                 return
             end
+
             local ok, mousePos = pcall(function() return UserInputService:GetMouseLocation() end)
             if not ok or not mousePos then return end
-            if not cursorOverlay or not cursorOverlay.Parent then ensureOverlay() end
-            cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
-            cur.frame.Visible = true
-            UserInputService.MouseIconEnabled = false
 
-            -- Animate every design independently of whether the menu is open.
+            if cur.alwaysOn then
+                if not cursorOverlay or not cursorOverlay.Parent then ensureOverlay() end
+                cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
+                cur.frame.Visible = true
+                UserInputService.MouseIconEnabled = false
+            else
+                -- Explicitly restore the original hover-only behavior after menu hide/show.
+                if cur.frame.Parent ~= screenGui then cur.frame.Parent = screenGui end
+                local visibleWindow = screenGui.Enabled and window.Visible
+                local inset = game:GetService("GuiService"):GetGuiInset()
+                local wx, wy = window.AbsolutePosition.X, window.AbsolutePosition.Y + inset.Y
+                local ww, wh = window.AbsoluteSize.X, window.AbsoluteSize.Y
+                local activeH = wh -- the window frame already has its minimized height when collapsed
+                local inside = visibleWindow
+                    and mousePos.X >= wx and mousePos.X <= wx + ww
+                    and mousePos.Y >= wy and mousePos.Y <= wy + activeH
+
+                if inside then
+                    cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
+                    cur.frame.Visible = true
+                    cur.inside = true
+                    UserInputService.MouseIconEnabled = false
+                else
+                    cur.frame.Visible = false
+                    cur.inside = false
+                    UserInputService.MouseIconEnabled = true
+                end
+            end
+
             if cur.spinEnabled then glyphAngle = (glyphAngle + (cur.spinSpeed or 43200) * dt) % 360 end
             glyph.Rotation = glyphAngle
             pulseClock = pulseClock + dt
@@ -1449,6 +1473,13 @@ safe("Cursor tab", function()
         if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
         UserInputService.MouseIconEnabled = true
     end)
+    screenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
+        if not screenGui.Enabled and not cur.alwaysOn then
+            cur.inside = false
+            cur.frame.Visible = false
+            UserInputService.MouseIconEnabled = true
+        end
+    end)
 
     Cursor:AddSection("Cursor")
     Cursor:AddToggle({ Text = "Enable Cursor", Default = cur.enabled ~= false, Callback = function(v)
@@ -1463,9 +1494,9 @@ safe("Cursor tab", function()
     end })
     Cursor:AddToggle({ Text = "Always On (Whole Screen)", Default = alwaysOn, Callback = setAlwaysOn })
     Cursor:AddDropdown({ Text = "Cursor Style", Default = 1,
-        Options = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Heart", "Spark", "Arrow", "Crown", "Target", "Flame", "Orbit", "Pixel", "Tech Grid", "Comet", "Flower", "Lightning", "Moon", "Gear", "Snowflake", "Waves", "Triangle", "Infinity" },
+        Options = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Arrow", "Target", "Orbit", "Pixel", "Lightning", "Infinity" },
         Callback = function(i)
-            local names = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Heart", "Spark", "Arrow", "Crown", "Target", "Flame", "Orbit", "Pixel", "Tech Grid", "Comet", "Flower", "Lightning", "Moon", "Gear", "Snowflake", "Waves", "Triangle", "Infinity" }
+            local names = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Arrow", "Target", "Orbit", "Pixel", "Lightning", "Infinity" }
             applyStyle(names[i] or "Cyber")
         end })
     Cursor:AddToggle({ Text = "Spin", Default = cur.spinEnabled, Callback = function(v)
