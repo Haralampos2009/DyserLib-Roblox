@@ -564,33 +564,17 @@ ui.rainbowHue = 0
 ui.rainbowSpeed = 0.4
 ui.savedAccentColor = COLORS.accent
 
-local function cursorHover(state)
-    cur.hovering = state
-end
-
+-- Cursor rendering, mouse tracking, click animation and visual state are owned by Module 2.
+-- This helper only plays the menu's existing hover/click sounds for interactive controls.
 local function bindCursorHover(obj)
     obj.MouseEnter:Connect(function()
-        cursorHover(true)
         playsfx("hover")
-    end)
-    obj.MouseLeave:Connect(function()
-        cursorHover(false)
     end)
     if obj:IsA("TextBox") then
         obj.Focused:Connect(function()
-            cursorHover(true)
             playsfx("click")
         end)
-        obj.FocusLost:Connect(function() cursorHover(false) end)
     end
-end
-
-local function cursorPulse()
-    cur.clickAnim = true
-    cur.clickPulseAt = os.clock()
-    task.delay(0.22, function()
-        cur.clickAnim = false
-    end)
 end
 
 table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
@@ -1990,7 +1974,7 @@ end))
 
 -- ===================== CLOSE =====================
 table.insert(scriptConnections,closeBtn.MouseButton1Click:Connect(function()
-    playsfx("click"); UserInputService.MouseIconEnabled = true
+    playsfx("click")
     for _,c in ipairs(scriptConnections) do if c and c.Connected then c:Disconnect() end end
     table.clear(scriptConnections)
     if screenGui then screenGui:Destroy() end
@@ -2117,7 +2101,6 @@ end))
 
 -- ===================== TOGGLE KEY =====================
 table.insert(scriptConnections,UserInputService.InputBegan:Connect(function(input,proc)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 and cur.inside then cursorPulse() end
     if input.UserInputType~=Enum.UserInputType.Keyboard then return end
     if input.KeyCode==Enum.KeyCode.Delete then
         if not screenGui or not screenGui.Parent then return end
@@ -2125,7 +2108,6 @@ table.insert(scriptConnections,UserInputService.InputBegan:Connect(function(inpu
         table.clear(scriptConnections)
         local killTween=TweenService:Create(window,TweenInfo.new(.35,Enum.EasingStyle.Back,Enum.EasingDirection.In),
             {Size=UDim2.new(0,0,0,0),Position=UDim2.new(MENU_POS.x+MENU_SIZE.x/2,0,MENU_POS.y+MENU_SIZE.y/2,0)})
-        UserInputService.MouseIconEnabled = true
         killTween:Play(); killTween.Completed:Wait()
         if screenGui then screenGui:Destroy() end
         return
@@ -2166,7 +2148,7 @@ table.insert(scriptConnections,UserInputService.InputBegan:Connect(function(inpu
             local t=TweenService:Create(window,TweenInfo.new(.55,Enum.EasingStyle.Quint,Enum.EasingDirection.In),
              {Size=UDim2.new(MENU_SIZE.x,0,0,0),Position=UDim2.new(MENU_POS.x,0,MENU_POS.y+.1,0)})
             t:Play(); t.Completed:Wait(); screenGui.Enabled=false
-            UserInputService.MouseIconEnabled=true; cur.inside=false; if cur.frame then cur.frame.Visible=false end
+            cur.inside=false
         else
             local tgt
             if isMin then
@@ -2268,7 +2250,7 @@ if UserInputService.TouchEnabled then
             local t=TweenService:Create(window,TweenInfo.new(.55,Enum.EasingStyle.Quint,Enum.EasingDirection.In),
              {Size=UDim2.new(MENU_SIZE.x,0,0,0),Position=UDim2.new(MENU_POS.x,0,MENU_POS.y+.1,0)})
             t:Play(); t.Completed:Wait(); screenGui.Enabled=false
-            UserInputService.MouseIconEnabled=true; cur.inside=false; if cur.frame then cur.frame.Visible=false end
+            cur.inside=false
         else
             local tgt
             if isMaxed then
