@@ -431,7 +431,7 @@ Nav.addTranslations({
     ["Leaves this server and joins another public server of this game that is not full."] = "Покидает этот сервер и заходит на другой публичный сервер этой игры, где есть место.",
     ["Length of the cross lines."] = "Длина линий креста.",
     ["Makes the cursor cycle through all colors."] = "Курсор плавно проходит через все цвета.",
-    ["Makes the cursor ring and cross rotate."] = "Кольцо и крест курсора вращаются.",
+    ["Rotates the cursor ring and cross."] = "Кольцо и крест курсора вращаются.",
     ["Makes the main menu color cycle through all colors."] = "Главный цвет меню плавно проходит через все цвета.",
     ["Makes the whole menu bigger or smaller, on top of the automatic scale for your screen."] = "Делает всё меню больше или меньше поверх автоматического масштаба под ваш экран.",
     ["Menu hotkey, size, window behavior, rejoin, server hop, stats window, hints, moving functions and sound."] = "Горячая клавиша меню, размер, поведение окна, перезаход, смена сервера, окно статистики, подсказки, перемещение функций и звук.",
@@ -1311,8 +1311,8 @@ safe("History tab", function()
 end)
 
 -- ── Cursor tab ─────────────────────────────────────────────────────────
--- Cursor settings + an optional independent overlay, so the cursor can stay visible
--- across the whole game screen even while the main menu ScreenGui is disabled.
+-- Cursor presets reuse the original cursor parts from Module 1 (glow/ring/dot/cross).
+-- Hover-only visibility and mouse tracking remain owned by Module 1 to avoid competing loops.
 safe("Cursor tab", function()
     local cur = UI.cur
     local Cursor = Window:AddRightTab("Cursor", { Order = 50 })
@@ -1322,56 +1322,41 @@ safe("Cursor tab", function()
     local window = screenGui:WaitForChild("MenuWindow")
     local overlayName = "DyserCursorOverlay"
     local cursorOverlay
-    local alwaysOn = cur.alwaysOn ~= false
-    local styleName = cur.styleName or "Cyber"
+    local alwaysOn = cur.alwaysOn == true
 
-    -- Every selectable design is drawn inside the same cursor frame, so all styles
-    -- follow the mouse, spin, animate and clean up together.
-    local glyph = cur.frame:FindFirstChild("DyserCursorGlyph")
-    if not glyph then
-        glyph = Instance.new("TextLabel")
-        glyph.Name = "DyserCursorGlyph"
-        glyph.BackgroundTransparency = 1
-        glyph.AnchorPoint = Vector2.new(.5, .5)
-        glyph.Position = UDim2.fromScale(.5, .5)
-        glyph.Size = UDim2.fromOffset(42, 42)
-        glyph.Font = Enum.Font.GothamBold
-        glyph.TextSize = 30
-        glyph.TextColor3 = COLORS.accent
-        glyph.TextStrokeColor3 = Color3.new(0, 0, 0)
-        glyph.TextStrokeTransparency = .35
-        glyph.ZIndex = 10001
-        glyph.Visible = false
-        glyph.Parent = cur.frame
-    end
-    -- Use plain ASCII symbols supported by Roblox's built-in Gotham font.
-    -- Decorative Unicode symbols are intentionally excluded: unsupported glyphs render blank on some clients.
-    local glyphStyles = {
-        ["Cyber"] = "@", ["Neon Ring"] = "O", ["Crosshair"] = "+",
-        ["Minimal Dot"] = ".", ["Diamond"] = "<>", ["Star"] = "*",
-        ["Arrow"] = ">", ["Target"] = "#", ["Orbit"] = "0",
-        ["Pixel"] = "[ ]", ["Lightning"] = "Z", ["Infinity"] = "8",
+    local styles = {
+        ["Classic"] = {glow=true, ring=true, dot=true, ch=true, cv=true},
+        ["Neon Ring"] = {glow=true, ring=true, dot=true},
+        ["Crosshair"] = {dot=true, ch=true, cv=true},
+        ["Target"] = {ring=true, dot=true, ch=true, cv=true},
+        ["Soft Glow"] = {glow=true, dot=true},
+        ["Minimal Dot"] = {dot=true},
+        ["Orbit"] = {ring=true, ch=true, cv=true},
+        ["Pulse Ring"] = {glow=true, ring=true},
+        ["Precision"] = {ring=true, dot=true},
+        ["Full Focus"] = {glow=true, ring=true, dot=true, ch=true, cv=true},
     }
-    local glyphAngle = 0
-    local pulseClock = 0
-    local glyphScale = glyph:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
-    glyphScale.Scale = 1
-    glyphScale.Parent = glyph
-
+    local styleName = cur.styleName or "Classic"
     local function applyStyle(name)
-        styleName = glyphStyles[name] and name or "Cyber"
+        local cfg = styles[name] or styles.Classic
+        styleName = styles[name] and name or "Classic"
         cur.styleName = styleName
-        glyph.Text = glyphStyles[styleName]
-        glyph.Visible = true
-        glyph.TextColor3 = COLORS.accent -- follows the user's existing accent/color settings
-        cur.glow.Visible = false
-        cur.ring.Visible = false
-        cur.dot.Visible = false
-        cur.ch.Visible = false
-        cur.cv.Visible = false
-        glyph.TextSize = (styleName == "Minimal Dot") and 18 or 30
-        glyph.Size = UDim2.fromOffset((styleName == "Minimal Dot") and 24 or 42, (styleName == "Minimal Dot") and 24 or 42)
+        cur.glow.Visible = cfg.glow == true
+        cur.ring.Visible = cfg.ring == true
+        cur.dot.Visible = cfg.dot == true
+        cur.ch.Visible = cfg.ch == true
+        cur.cv.Visible = cfg.cv == true
     end
+    applyStyle(styleName)
+
+    -- Scale the whole original cursor together, so its components stay aligned.
+    local cursorScale = cur.frame:FindFirstChild("DyserCursorScale")
+    if not cursorScale then
+        cursorScale = Instance.new("UIScale")
+        cursorScale.Name = "DyserCursorScale"
+        cursorScale.Parent = cur.frame
+    end
+    cursorScale.Scale = 1
 
     local function ensureOverlay()
         if cursorOverlay and cursorOverlay.Parent then return cursorOverlay end
@@ -1394,8 +1379,7 @@ safe("Cursor tab", function()
         if alwaysOn then
             ensureOverlay()
         else
-            -- Reparent the cursor frame BEFORE destroying its old ScreenGui;
-            -- destroying the parent first would also destroy the cursor frame.
+            -- Reparent before destroying the overlay; the original hover loop takes over next frame.
             cur.frame.Parent = screenGui
             if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
             cur.frame.Visible = false
@@ -1404,81 +1388,69 @@ safe("Cursor tab", function()
         end
     end
 
-    -- Independent render loop: the original library loop only draws inside MenuWindow.
-    -- This loop runs after it and keeps the same cursor frame at the real mouse position.
     if not cur.persistentLoopStarted then
         cur.persistentLoopStarted = true
         local focused = true
         gconnect(UserInputService.WindowFocused, function() focused = true end)
         gconnect(UserInputService.WindowFocusReleased, function()
             focused = false
-            cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
+            if cur.alwaysOn then
+                cur.frame.Visible = false
+                UserInputService.MouseIconEnabled = true
+            end
         end)
         gconnect(RunService.RenderStepped, function(dt)
-            if not cur.enabled or not focused or (UserInputService.TouchEnabled and not UserInputService.MouseEnabled) then
-                if cur.frame.Visible then cur.frame.Visible = false end
-                cur.inside = false
-                UserInputService.MouseIconEnabled = true
-                return
-            end
-
-            local ok, mousePos = pcall(function() return UserInputService:GetMouseLocation() end)
-            if not ok or not mousePos then return end
-
-            if cur.alwaysOn then
-                if not cursorOverlay or not cursorOverlay.Parent then ensureOverlay() end
-                cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
-                cur.frame.Visible = true
-                UserInputService.MouseIconEnabled = false
-            else
-                -- Explicitly restore the original hover-only behavior after menu hide/show.
-                if cur.frame.Parent ~= screenGui then cur.frame.Parent = screenGui end
-                local visibleWindow = screenGui.Enabled and window.Visible
-                local inset = game:GetService("GuiService"):GetGuiInset()
-                local wx, wy = window.AbsolutePosition.X, window.AbsolutePosition.Y + inset.Y
-                local ww, wh = window.AbsoluteSize.X, window.AbsoluteSize.Y
-                local activeH = wh -- the window frame already has its minimized height when collapsed
-                local inside = visibleWindow
-                    and mousePos.X >= wx and mousePos.X <= wx + ww
-                    and mousePos.Y >= wy and mousePos.Y <= wy + activeH
-
-                if inside then
-                    cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
-                    cur.frame.Visible = true
-                    cur.inside = true
-                    UserInputService.MouseIconEnabled = false
+            -- Do not compete with Module 1 in hover-only mode. Its original hit-test
+            -- correctly handles minimized state and menu close/reopen transitions.
+            if not cur.enabled then
+                if cur.alwaysOn then
+                    cur.frame.Visible = false
+                    UserInputService.MouseIconEnabled = true
+                end
+            elseif cur.alwaysOn then
+                if focused and not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled) then
+                    local ok, mousePos = pcall(function() return UserInputService:GetMouseLocation() end)
+                    if ok and mousePos then
+                        if not cursorOverlay or not cursorOverlay.Parent then ensureOverlay() end
+                        cur.frame.Position = UDim2.fromOffset(mousePos.X, mousePos.Y)
+                        cur.frame.Visible = true
+                        UserInputService.MouseIconEnabled = false
+                    end
                 else
                     cur.frame.Visible = false
-                    cur.inside = false
                     UserInputService.MouseIconEnabled = true
                 end
             end
 
-            if cur.spinEnabled then glyphAngle = (glyphAngle + (cur.spinSpeed or 43200) * dt) % 360 end
-            glyph.Rotation = glyphAngle
-            pulseClock = pulseClock + dt
-            glyphScale.Scale = 1 + math.sin(pulseClock * 3.2) * 0.10
-            if cur.rainbow then
-                cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
-                glyph.TextColor3 = Color3.fromHSV(cur.rainbowHue, 1, 1)
-            else
-                glyph.TextColor3 = COLORS.accent
+            -- Smooth breathing animation applies to every preset and all original parts together.
+            cur.pulseClock = (cur.pulseClock or 0) + dt
+            local pulse = 1 + math.sin(cur.pulseClock * 3.2) * 0.12
+            cursorScale.Scale = pulse
+
+            -- Module 1 animates rotation/rainbow while hovering. This loop handles the full-screen mode.
+            if cur.alwaysOn then
+                if cur.spinEnabled then
+                    cur.angle = ((cur.angle or 0) + (cur.spinSpeed or 43200) * dt) % 360
+                end
+                cur.ring.Rotation = cur.angle or 0
+                cur.ch.Rotation = cur.angle or 0
+                cur.cv.Rotation = cur.angle or 0
+                if cur.rainbow then
+                    cur.rainbowHue = ((cur.rainbowHue or 0) + dt * (cur.rainbowSpeed or 0.4)) % 1
+                    local c = Color3.fromHSV(cur.rainbowHue, 1, 1)
+                    cur.glow.BackgroundColor3 = c
+                    cur.dot.BackgroundColor3 = c
+                    cur.ch.BackgroundColor3 = c
+                    cur.cv.BackgroundColor3 = c
+                    cur.stroke.Color = c
+                end
             end
         end)
     end
 
-    -- Destroy the independent overlay when the main menu is actually unloaded.
     screenGui.Destroying:Connect(function()
         if cursorOverlay then cursorOverlay:Destroy(); cursorOverlay = nil end
         UserInputService.MouseIconEnabled = true
-    end)
-    screenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
-        if not screenGui.Enabled and not cur.alwaysOn then
-            cur.inside = false
-            cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
-        end
     end)
 
     Cursor:AddSection("Cursor")
@@ -1486,18 +1458,18 @@ safe("Cursor tab", function()
         cur.enabled = v
         if not v then
             cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
             cur.inside = false
+            UserInputService.MouseIconEnabled = true
         elseif cur.alwaysOn then
             ensureOverlay()
         end
     end })
     Cursor:AddToggle({ Text = "Always On (Whole Screen)", Default = alwaysOn, Callback = setAlwaysOn })
     Cursor:AddDropdown({ Text = "Cursor Style", Default = 1,
-        Options = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Arrow", "Target", "Orbit", "Pixel", "Lightning", "Infinity" },
+        Options = {"Classic", "Neon Ring", "Crosshair", "Target", "Soft Glow", "Minimal Dot", "Orbit", "Pulse Ring", "Precision", "Full Focus"},
         Callback = function(i)
-            local names = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Arrow", "Target", "Orbit", "Pixel", "Lightning", "Infinity" }
-            applyStyle(names[i] or "Cyber")
+            local names = {"Classic", "Neon Ring", "Crosshair", "Target", "Soft Glow", "Minimal Dot", "Orbit", "Pulse Ring", "Precision", "Full Focus"}
+            applyStyle(names[i] or "Classic")
         end })
     Cursor:AddToggle({ Text = "Spin", Default = cur.spinEnabled, Callback = function(v)
         cur.spinEnabled = v
@@ -1506,7 +1478,6 @@ safe("Cursor tab", function()
             cur.ring.Rotation = 0
             cur.ch.Rotation = 0
             cur.cv.Rotation = 0
-            applyStyle(styleName)
         end
     end })
     Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a) cur.spinSpeed = a * 360 end })
@@ -1531,7 +1502,7 @@ safe("Cursor tab", function()
     Cursor:AddSlider({ Text = "Ring Alpha", Min = 0, Max = 100, Default = 0, Callback = function(a) cur.stroke.Transparency = a end })
     Cursor:AddToggle({ Text = "Rainbow", Default = cur.rainbow, Callback = function(v) cur.rainbow = v end })
     Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a) cur.rainbowSpeed = a * 2.0 end })
-    applyStyle(styleName)
+
     if alwaysOn then setAlwaysOn(true) end
 end)
 
@@ -2904,7 +2875,7 @@ safe("Hints", function()
 
         -- Cursor
         ["Enable Cursor"] = "Shows the custom cursor while the mouse is over the menu.",
-        ["Spin"] = "Makes the cursor ring and cross rotate.",
+        ["Spin"] = "Rotates the cursor ring and cross.",
         ["Spin Speed"] = "Rotation speed of the cursor, in degrees per second.",
         ["Glow Size"] = "Size of the soft glow behind the cursor.",
         ["Ring Size"] = "Size of the ring around the cursor.",
@@ -2913,7 +2884,6 @@ safe("Hints", function()
         ["Glow Alpha"] = "Transparency of the glow (right = more see-through).",
         ["Ring Alpha"] = "Transparency of the ring (right = more see-through).",
         ["Rainbow"] = "Makes the cursor cycle through all colors.",
-        ["Cursor Color"] = "Color of the cursor (not used while Rainbow is on).",
     }
     local done = setmetatable({}, { __mode = "k" })   -- elements that already have a hint
     local function hint(inst, name)
