@@ -1,3 +1,4 @@
+
 -- ██████╗ ██╗   ██╗███████╗███████╗██████╗
 -- ██╔══██╗╚██╗ ██╔╝██╔════╝██╔════╝██╔══██╗
 -- ██║  ██║ ╚████╔╝ ███████╗█████╗  ██████╔╝
@@ -2627,8 +2628,16 @@ end
     gui.DisplayOrder = 2147483646; gui.Enabled = false   -- IgnoreGuiInset stays false: the window sits below Roblox's top bar
     gui.Parent = playerGui
 
+    -- 4 corners to choose from in Settings > Stats Position, instead of only the top-left corner
+    local STATS_POSITIONS = {
+        { Vector2.new(0,0), UDim2.fromOffset(12,12) },
+        { Vector2.new(1,0), UDim2.new(1,-12,0,12) },
+        { Vector2.new(0,1), UDim2.new(0,12,1,-12) },
+        { Vector2.new(1,1), UDim2.new(1,-12,1,-12) },
+    }
     local frame = Instance.new("Frame", gui)
-    frame.Name = "StatsWindow"; frame.Position = UDim2.fromOffset(12,12); frame.Size = UDim2.fromOffset(200,108)
+    frame.Name = "StatsWindow"; frame.AnchorPoint = STATS_POSITIONS[1][1]; frame.Position = STATS_POSITIONS[1][2]
+    frame.Size = UDim2.fromOffset(200,108)
     frame.BorderSizePixel = 0; frame.Active = false
     Track.WindowBG(frame); frame.BackgroundTransparency = .04
     corner(frame, 8)
@@ -2682,6 +2691,11 @@ end
         end
         values[3].Text = os.date("%H:%M:%S")
         values[4].Text = fmtTime(time())
+    end
+
+    Nav.setStatsPosition = function(i)   -- 1 = top-left, 2 = top-right, 3 = bottom-left, 4 = bottom-right
+        local p = STATS_POSITIONS[i]
+        if p then frame.AnchorPoint = p[1]; frame.Position = p[2] end
     end
 
     local conn
