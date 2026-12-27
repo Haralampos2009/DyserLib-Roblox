@@ -672,6 +672,8 @@ local function cursorPulse()
 end
 
 table.insert(scriptConnections, RunService.RenderStepped:Connect(function(dt)
+    -- Full-screen cursor mode is controlled by Module 2; avoid two loops fighting over visibility.
+    if cur.alwaysOn then return end
     if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
         if cur.inside then
             cur.inside = false
