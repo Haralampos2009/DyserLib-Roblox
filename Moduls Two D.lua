@@ -1324,61 +1324,54 @@ safe("Cursor tab", function()
     local alwaysOn = cur.alwaysOn ~= false
     local styleName = cur.styleName or "Cyber"
 
-    -- Additional glyph used by the Star preset. It belongs to the existing cursor frame,
-    -- so all cursor styles share the same position and cleanup lifecycle.
-    local star = cur.frame:FindFirstChild("DyserCursorStar")
-    if not star then
-        star = Instance.new("TextLabel")
-        star.Name = "DyserCursorStar"
-        star.BackgroundTransparency = 1
-        star.Size = UDim2.fromOffset(28, 28)
-        star.AnchorPoint = Vector2.new(.5, .5)
-        star.Position = UDim2.fromOffset(0, 0)
-        star.Font = Enum.Font.GothamBold
-        star.Text = "✦"
-        star.TextSize = 25
-        star.TextColor3 = COLORS.accent
-        star.TextStrokeTransparency = .25
-        star.ZIndex = 10000
-        star.Visible = false
-        star.Parent = cur.frame
+    -- Every selectable design is drawn inside the same cursor frame, so all styles
+    -- follow the mouse, spin, animate and clean up together.
+    local glyph = cur.frame:FindFirstChild("DyserCursorGlyph")
+    if not glyph then
+        glyph = Instance.new("TextLabel")
+        glyph.Name = "DyserCursorGlyph"
+        glyph.BackgroundTransparency = 1
+        glyph.AnchorPoint = Vector2.new(.5, .5)
+        glyph.Position = UDim2.fromScale(.5, .5)
+        glyph.Size = UDim2.fromOffset(42, 42)
+        glyph.Font = Enum.Font.GothamBold
+        glyph.TextSize = 30
+        glyph.TextColor3 = COLORS.accent
+        glyph.TextStrokeColor3 = Color3.new(0, 0, 0)
+        glyph.TextStrokeTransparency = .35
+        glyph.ZIndex = 10001
+        glyph.Visible = false
+        glyph.Parent = cur.frame
     end
+    local glyphStyles = {
+        ["Cyber"] = "⌘", ["Neon Ring"] = "◎", ["Crosshair"] = "⊕",
+        ["Minimal Dot"] = "●", ["Diamond"] = "◆", ["Star"] = "✦",
+        ["Heart"] = "♥", ["Spark"] = "✧", ["Arrow"] = "➤",
+        ["Crown"] = "♛", ["Target"] = "◉", ["Flame"] = "♨",
+        ["Orbit"] = "۞", ["Pixel"] = "▣", ["Tech Grid"] = "▦",
+        ["Comet"] = "☄", ["Flower"] = "✿", ["Lightning"] = "ϟ",
+        ["Moon"] = "☾", ["Gear"] = "⚙", ["Snowflake"] = "❄",
+        ["Waves"] = "≋", ["Triangle"] = "▲", ["Infinity"] = "∞",
+    }
+    local glyphAngle = 0
+    local pulseClock = 0
+    local glyphScale = glyph:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+    glyphScale.Scale = 1
+    glyphScale.Parent = glyph
 
     local function applyStyle(name)
-        styleName = name
-        cur.styleName = name
-        local isStar = name == "Star"
-        local isDot = name == "Minimal Dot"
-        local isCross = name == "Crosshair"
-        local isDiamond = name == "Diamond"
-        local isRing = name == "Neon Ring"
-        local isCyber = name == "Cyber"
-
-        star.Visible = isStar
-        cur.glow.Visible = not isStar and not isDot
-        cur.ring.Visible = not isStar and not isDot and not isCross
-        cur.dot.Visible = not isStar and not isCross
-        cur.ch.Visible = isCross or isCyber
-        cur.cv.Visible = isCross or isCyber
-        cur.stroke.Thickness = (isDiamond and 2) or (isRing and 2.5) or 1.5
-        cur.ring.BackgroundTransparency = 1
-        local round = (isDiamond or isStar) and 0 or 1
-        local ringCorner = cur.ring:FindFirstChildOfClass("UICorner")
-        if ringCorner then ringCorner.CornerRadius = UDim.new(round, 0) end
-        cur.ring.Rotation = isDiamond and 45 or cur.angle
-        cur.ch.Rotation = isDiamond and 45 or cur.angle
-        cur.cv.Rotation = isDiamond and 135 or cur.angle
-        if isDiamond then
-            cur.ring.Size = UDim2.fromOffset(19, 19)
-            cur.glow.Size = UDim2.fromOffset(38, 38)
-        elseif isRing then
-            cur.ring.Size = UDim2.fromOffset(28, 28)
-            cur.glow.Size = UDim2.fromOffset(48, 48)
-        elseif isDot then
-            cur.dot.Size = UDim2.fromOffset(6, 6)
-        elseif isStar then
-            star.TextSize = 25
-        end
+        styleName = glyphStyles[name] and name or "Cyber"
+        cur.styleName = styleName
+        glyph.Text = glyphStyles[styleName]
+        glyph.Visible = true
+        glyph.TextColor3 = COLORS.accent -- follows the user's existing accent/color settings
+        cur.glow.Visible = false
+        cur.ring.Visible = false
+        cur.dot.Visible = false
+        cur.ch.Visible = false
+        cur.cv.Visible = false
+        glyph.TextSize = (styleName == "Minimal Dot") and 18 or 30
+        glyph.Size = UDim2.fromOffset((styleName == "Minimal Dot") and 24 or 42, (styleName == "Minimal Dot") and 24 or 42)
     end
 
     local function ensureOverlay()
@@ -1437,27 +1430,16 @@ safe("Cursor tab", function()
             cur.frame.Visible = true
             UserInputService.MouseIconEnabled = false
 
-            -- The first module animates these while its menu is open. Continue the same
-            -- effects while it is hidden, without doubling their speed while it is open.
-            if not screenGui.Enabled then
-                if cur.spinEnabled then
-                    cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
-                    if styleName ~= "Diamond" then
-                        cur.ring.Rotation = cur.angle
-                        cur.ch.Rotation = cur.angle
-                        cur.cv.Rotation = cur.angle
-                    end
-                end
-                if cur.rainbow then
-                    cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
-                    local c = Color3.fromHSV(cur.rainbowHue, 1, 1)
-                    cur.glow.BackgroundColor3 = c
-                    cur.dot.BackgroundColor3 = c
-                    cur.ch.BackgroundColor3 = c
-                    cur.cv.BackgroundColor3 = c
-                    cur.stroke.Color = c
-                    star.TextColor3 = c
-                end
+            -- Animate every design independently of whether the menu is open.
+            if cur.spinEnabled then glyphAngle = (glyphAngle + (cur.spinSpeed or 43200) * dt) % 360 end
+            glyph.Rotation = glyphAngle
+            pulseClock = pulseClock + dt
+            glyphScale.Scale = 1 + math.sin(pulseClock * 3.2) * 0.10
+            if cur.rainbow then
+                cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
+                glyph.TextColor3 = Color3.fromHSV(cur.rainbowHue, 1, 1)
+            else
+                glyph.TextColor3 = COLORS.accent
             end
         end)
     end
@@ -1481,27 +1463,10 @@ safe("Cursor tab", function()
     end })
     Cursor:AddToggle({ Text = "Always On (Whole Screen)", Default = alwaysOn, Callback = setAlwaysOn })
     Cursor:AddDropdown({ Text = "Cursor Style", Default = 1,
-        Options = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star" },
+        Options = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Heart", "Spark", "Arrow", "Crown", "Target", "Flame", "Orbit", "Pixel", "Tech Grid", "Comet", "Flower", "Lightning", "Moon", "Gear", "Snowflake", "Waves", "Triangle", "Infinity" },
         Callback = function(i)
-            local names = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star" }
+            local names = { "Cyber", "Neon Ring", "Crosshair", "Minimal Dot", "Diamond", "Star", "Heart", "Spark", "Arrow", "Crown", "Target", "Flame", "Orbit", "Pixel", "Tech Grid", "Comet", "Flower", "Lightning", "Moon", "Gear", "Snowflake", "Waves", "Triangle", "Infinity" }
             applyStyle(names[i] or "Cyber")
-        end })
-    Cursor:AddDropdown({ Text = "Color Preset", Default = 1,
-        Options = { "DYSER Green", "Ice Blue", "Purple", "Crimson", "Gold", "White" },
-        Callback = function(i)
-            local colors = {
-                Color3.fromRGB(65, 255, 135), Color3.fromRGB(75, 205, 255),
-                Color3.fromRGB(180, 105, 255), Color3.fromRGB(255, 70, 95),
-                Color3.fromRGB(255, 195, 65), Color3.fromRGB(245, 248, 255),
-            }
-            local c = colors[i] or COLORS.accent
-            cur.rainbow = false
-            cur.glow.BackgroundColor3 = c
-            cur.dot.BackgroundColor3 = c
-            cur.ch.BackgroundColor3 = c
-            cur.cv.BackgroundColor3 = c
-            cur.stroke.Color = c
-            star.TextColor3 = c
         end })
     Cursor:AddToggle({ Text = "Spin", Default = cur.spinEnabled, Callback = function(v)
         cur.spinEnabled = v
@@ -1535,16 +1500,6 @@ safe("Cursor tab", function()
     Cursor:AddSlider({ Text = "Ring Alpha", Min = 0, Max = 100, Default = 0, Callback = function(a) cur.stroke.Transparency = a end })
     Cursor:AddToggle({ Text = "Rainbow", Default = cur.rainbow, Callback = function(v) cur.rainbow = v end })
     Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a) cur.rainbowSpeed = a * 2.0 end })
-    Cursor:AddColorPicker({ Text = "Cursor Color", Default = COLORS.accent, Callback = function(c)
-        if cur.rainbow then return end
-        cur.glow.BackgroundColor3 = c
-        cur.dot.BackgroundColor3 = c
-        cur.ch.BackgroundColor3 = c
-        cur.cv.BackgroundColor3 = c
-        cur.stroke.Color = c
-        star.TextColor3 = c
-    end })
-
     applyStyle(styleName)
     if alwaysOn then setAlwaysOn(true) end
 end)
