@@ -1568,6 +1568,20 @@ safe("Cursor tab", function()
         end
     end
 
+    -- Mouse click animation is handled here (not in Module 1), so all cursor behavior
+    -- remains centralized in this module.
+    if not cur.clickInputBound then
+        cur.clickInputBound = true
+        gconnect(UserInputService.InputBegan, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 and cur.enabled ~= false and cur.inside then
+                cur.clickAnim = true
+                task.delay(0.22, function()
+                    cur.clickAnim = false
+                end)
+            end
+        end)
+    end
+
     if not cur.persistentLoopStarted then
         cur.persistentLoopStarted = true
         local focused = true
