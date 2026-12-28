@@ -982,7 +982,7 @@ local parts = {
     square = cursorOutline("Square", 22, 0),
     diagA = cursorLine("DiagonalA", 22, 2, 45),
     diagB = cursorLine("DiagonalB", 22, 2, -45),
-    radar = cursorLine("RadarSweep", 16, 2, -35, 0, -8),
+    radar = cursorLine("RadarSweep", 24, 2, -90, 0, 0),
 }
 local function makeSet(prefix, specs)
     local out = {}
@@ -1024,50 +1024,6 @@ parts.hex = makeSet("HexSide", {
     {12,2,0,0,10},{12,2,60,-9,5},{12,2,120,-9,-5},
 })
 
--- A small mechanical fan: the rotor turns as one piece, while its hub stays centered.
-local fanRotor = Instance.new("Frame")
-fanRotor.Name = "FanRotor"
-fanRotor.AnchorPoint = Vector2.new(0.5, 0.5)
-fanRotor.Position = UDim2.fromOffset(0, 0)
-fanRotor.Size = UDim2.fromOffset(42, 42)
-fanRotor.BackgroundTransparency = 1
-fanRotor.BorderSizePixel = 0
-fanRotor.ZIndex = 10003
-fanRotor.Visible = false
-fanRotor.Parent = cursorRoot
-parts.fan = fanRotor
--- Four slim radial blades form a plus. Each blade ends with a short
--- perpendicular cap, all aligned consistently around the rotor.
-for i = 1, 4 do
-    local angle = math.rad((i - 1) * 90)
-    local cx, cy = math.cos(angle) * 9, math.sin(angle) * 9
-    local blade = Instance.new("Frame")
-    blade.Name = "FanBlade" .. i
-    blade.AnchorPoint = Vector2.new(0.5, 0.5)
-    blade.Position = UDim2.fromOffset(cx, cy)
-    blade.Size = UDim2.fromOffset(3, 18)
-    blade.Rotation = (i - 1) * 90
-    blade.BackgroundColor3 = cur.color
-    blade.BorderSizePixel = 0
-    blade.ZIndex = 10004
-    blade.Parent = fanRotor
-    Instance.new("UICorner", blade).CornerRadius = UDim.new(1, 0)
-
-    local cap = Instance.new("Frame")
-    cap.Name = "FanTip" .. i
-    cap.AnchorPoint = Vector2.new(0.5, 0.5)
-    cap.Position = UDim2.fromOffset(math.cos(angle) * 18, math.sin(angle) * 18)
-    cap.Size = UDim2.fromOffset(8, 2.5)
-    cap.Rotation = (i - 1) * 90 + 90
-    cap.BackgroundColor3 = cur.color
-    cap.BorderSizePixel = 0
-    cap.ZIndex = 10005
-    cap.Parent = fanRotor
-    Instance.new("UICorner", cap).CornerRadius = UDim.new(1, 0)
-end
-local fanHub = cursorCircle("FanHub", 8, true)
-parts.fanHub = fanHub
-
 -- Every preset has a distinct silhouette/component combination.
 local CURSOR_STYLES = {
     {"Classic Reticle", {"ring","dot","h","v"}},
@@ -1090,7 +1046,6 @@ local CURSOR_STYLES = {
     {"Micro Grid", {"micro","ticks","dot"}},
     {"Diamond Orbit", {"diamond","orbit","outer"}},
     {"Crosshair Plus", {"h","v","ring"}},
-    {"Fan Spinner", {"fan","fanHub"}},
 }
 local styleNames = {}
 local allParts = {}
@@ -1190,6 +1145,7 @@ cur.setSizeScale = function(v)
     cursorScale.Scale = cur.sizeScale
 end
 
+local radarSweepAngle = -90
 local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
     if not cursorRoot.Parent or not cursorGui.Enabled then
         if cur.inside then cur.hide() end
@@ -1238,6 +1194,12 @@ local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
         cur.inside = true
         cursorOriginalMouseIconEnabled = UserInputService.MouseIconEnabled
         UserInputService.MouseIconEnabled = false
+    end
+    if cur.styleName == "Radar Sweep" and parts.radar then
+        radarSweepAngle = (radarSweepAngle + 210 * dt) % 360
+        parts.radar.Rotation = radarSweepAngle
+    elseif parts.radar then
+        parts.radar.Rotation = -90
     end
     if cur.spinEnabled then
         cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
