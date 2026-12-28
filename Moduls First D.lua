@@ -555,8 +555,8 @@ table.insert(Elems.windowFrame, window)
 local menuSnowEnabled = false
 local SNOW_TEXTURE_ID = "rbxassetid://120827090405826"
 local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
-local SNOW_IMAGE_HEIGHT = 150 -- общая высота изображения в пикселях
-local SNOW_TOP_OFFSET_RATIO = 0.9 -- сдвиг текстуры вниз: нижний край снега совмещается с верхней кромкой меню
+local SNOW_IMAGE_HEIGHT = 100 -- общая высота изображения в пикселях
+local SNOW_TOP_OFFSET_RATIO = 0.2 -- сдвиг текстуры вниз: нижний край снега совмещается с верхней кромкой меню
 local function getSnowTopOffset(height)
     return math.floor(height * SNOW_TOP_OFFSET_RATIO)
 end
