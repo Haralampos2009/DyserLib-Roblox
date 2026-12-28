@@ -555,9 +555,9 @@ table.insert(Elems.windowFrame, window)
 local menuSnowEnabled = false
 local SNOW_TEXTURE_ID = "rbxassetid://111603467636430"
 local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
-local SNOW_OVERLAP_RATIO = 0.72 -- most of the snow rests ON the menu, not above it
-local function getSnowOverlap(height)
-    return math.floor(height * SNOW_OVERLAP_RATIO)
+local SNOW_TOP_OFFSET_RATIO = 0.08 -- сдвиг текстуры вниз: нижний край снега совмещается с верхней кромкой меню
+local function getSnowTopOffset(height)
+    return math.floor(height * SNOW_TOP_OFFSET_RATIO)
 end
 
 local menuSnowLayer = Instance.new("Frame")
@@ -594,10 +594,10 @@ local function updateSnowTextureSize()
     if not window or not window.Parent then return end
     local h = getSnowDisplayHeight()
     menuSnowLayer.Size = UDim2.new(1, 0, 0, h)
-    -- The texture straddles the roof: only its upper 28% sits above the menu;
-    -- the remaining 72% rests over the top edge, like a thick snow cap.
-    local overlap = getSnowOverlap(h)
-    menuSnowLayer.Position = UDim2.new(0, 0, 0, -(h - overlap))
+    -- Сдвигаем изображение вниз, чтобы нижняя кромка сосулек касалась верхней рамки меню.
+    -- Положение рассчитано от высоты текстуры и сохраняется при изменении размера окна.
+    local topOffset = getSnowTopOffset(h)
+    menuSnowLayer.Position = UDim2.new(0, 0, 0, -topOffset)
 end
 updateSnowTextureSize()
 window:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSnowTextureSize)
@@ -625,7 +625,7 @@ local function crumbleMenuSnow()
         local bit = Instance.new("Frame")
         bit.Name = "FallingSnow"
         local px = math.random(0, math.max(1, menuSnowLayer.AbsoluteSize.X))
-        local py = math.max(0, menuSnowLayer.AbsoluteSize.Y - getSnowOverlap(menuSnowLayer.AbsoluteSize.Y)) + math.random(0, 12)
+        local py = math.floor(menuSnowLayer.AbsoluteSize.Y * 0.28) + math.random(0, 12)
         local side = math.random(2, 5)
         bit.Size = UDim2.fromOffset(side, side)
         bit.Position = UDim2.fromOffset(px, py)
@@ -830,7 +830,7 @@ stroke(outerL,Color3.fromRGB(16,16,16),2,0)
 
 -- ── TOPBAR ──
 local topBar=Instance.new("Frame",window)
-topBar.Name="TopBar"; topBar.ZIndex=10; topBar.Size=UDim2.new(1,0,0,SIZES.topBar)
+topBar.Name="Верхняя панель"; topBar.ZIndex=10; topBar.Size=UDim2.new(1,0,0,SIZES.topBar)
 topBar.BorderSizePixel=0
 Track.Panel2BG(topBar)
 
@@ -992,9 +992,9 @@ local function tinyArrow(parent)
     corner(a,3); stroke(a,COLORS.line,1,.15); bindCursorHover(a); return a
 end
 
-local genTab=label(subTabBar,"TextLabel",{Size=UDim2.new(0,Nav.leftW,1,0),Text="General",TextSize=12, Category="Labels"})
+local genTab=label(subTabBar,"TextLabel",{Size=UDim2.new(0,Nav.leftW,1,0),Text="Общие",TextSize=12, Category="Labels"})
 pad(genTab,9); local genArrow=tinyArrow(genTab)
-local prevTab=label(subTabBar,"TextLabel",{Position=UDim2.fromOffset(Nav.leftW,0),Size=UDim2.new(1,-Nav.leftW,1,0),Text="Preview",TextSize=12, Category="Labels"})
+local prevTab=label(subTabBar,"TextLabel",{Position=UDim2.fromOffset(Nav.leftW,0),Size=UDim2.new(1,-Nav.leftW,1,0),Text="Предпросмотр",TextSize=12, Category="Labels"})
 pad(prevTab,9); local prevArrow=tinyArrow(prevTab)
 local subDiv=Instance.new("Frame",subTabBar); subDiv.Position=UDim2.fromOffset(Nav.leftW,0)
 subDiv.Size=UDim2.fromOffset(1,22); subDiv.BackgroundColor3=COLORS.line; subDiv.BorderSizePixel=0
@@ -1733,48 +1733,49 @@ end
 -- ===================== TAB CONTENT =====================
 local TAB_CONTENT = {
     Themes = {
-        {"section", "UI Styling"},
-        {"button", "Bubble Theme", function() setBubbles(true) end},
-        {"button", "Solid Theme", function() setBubbles(false) end},
-        {"button", "Enable Menu Snow", function() setMenuSnow(true) end},
-        {"button", "Disable Menu Snow", function() setMenuSnow(false) end},
+        {"section", "Оформление интерфейса"},
+        {"button", "Пузырьковое оформление", function() setBubbles(true) end},
+        {"button", "Сплошное оформление", function() setBubbles(false) end},
+        {"section", "Снег: нажми на него на меню, чтобы он осыпался"},
+        {"button", "Показать снег на меню", function() setMenuSnow(true) end},
+        {"button", "Скрыть снег на меню", function() setMenuSnow(false) end},
         
-        {"section", "Colors"},
-        {"colorpicker", "Accent Color (Buttons, etc.)", COLORS.accent, function(c)
+        {"section", "Цвета"},
+        {"colorpicker", "Акцентный цвет (кнопки и другое)", COLORS.accent, function(c)
             ui.savedAccentColor = c
             if not ui.rainbow then setAccent(c) end
         end},
-        {"colorpicker", "Text Color (Global)", COLORS.text, function(c) setTextColor(c) end},
-        {"colorpicker", "Window Background", COLORS.windowBg, function(c) setWindowBackground(c) end},
-        {"colorpicker", "Panel Color", COLORS.panel, function(c) setPanel(c) end},
-        {"colorpicker", "Panel2 Color", COLORS.panel2, function(c) setPanel2(c) end},
-        {"colorpicker", "Scrollbar Color", COLORS.scrollbar, function(c) setScrollbarColor(c) end},
+        {"colorpicker", "Общий цвет текста", COLORS.text, function(c) setTextColor(c) end},
+        {"colorpicker", "Фон окна", COLORS.windowBg, function(c) setWindowBackground(c) end},
+        {"colorpicker", "Цвет панели", COLORS.panel, function(c) setPanel(c) end},
+        {"colorpicker", "Цвет второй панели", COLORS.panel2, function(c) setPanel2(c) end},
+        {"colorpicker", "Цвет полосы прокрутки", COLORS.scrollbar, function(c) setScrollbarColor(c) end},
 
-        {"section", "Rainbow"},
-        {"toggle", "Rainbow Accent (title, buttons, etc.)", function(v)
+        {"section", "Радужный режим"},
+        {"toggle", "Радужный акцент (заголовок, кнопки и другое)", function(v)
             ui.rainbow = v
             if not v then
                 setAccent(ui.savedAccentColor or COLORS.accent)
             end
         end},
-        {"slider", "Rainbow Speed", 40, 0.4, function(a) ui.rainbowSpeed = a * 2.0 end},
+        {"slider", "Скорость смены цветов", 40, 0.4, function(a) ui.rainbowSpeed = a * 2.0 end},
 
-        {"section", "Transparency"},
-        {"slider", "Window BG", 0, 0, function(a) setWindowTransparency(a) end},
-        {"slider", "TopBar", 0, 0, function(a) setPanel2Transparency(a) end},
-        {"slider", "Side Panel", 0, 0, function(a) setPanelTransparency(a) end},
+        {"section", "Прозрачность"},
+        {"slider", "Фон окна", 0, 0, function(a) setWindowTransparency(a) end},
+        {"slider", "Верхняя панель", 0, 0, function(a) setPanel2Transparency(a) end},
+        {"slider", "Боковая панель", 0, 0, function(a) setPanelTransparency(a) end},
         
-        {"section", "Tab Scaling"},
-        {"slider", "Top Tabs Size", 50, 0.5, function(a) updateTextSize("TopTabs", math.floor(8 + a * 16)) end},
-        {"slider", "Side Tabs Size", 50, 0.5, function(a) updateTextSize("SideTabs", math.floor(8 + a * 16)) end},
+        {"section", "Размер вкладок"},
+        {"slider", "Размер верхних вкладок", 50, 0.5, function(a) updateTextSize("TopTabs", math.floor(8 + a * 16)) end},
+        {"slider", "Размер боковых вкладок", 50, 0.5, function(a) updateTextSize("SideTabs", math.floor(8 + a * 16)) end},
         
-        {"section", "Element Scaling"},
-        {"slider", "Copy / Save Buttons Size", 50, 0.5, function(a) updateTextSize("ActionButtons", math.floor(9 + a * 14)) end},
-        {"slider", "Regular Buttons Size", 50, 0.5, function(a) updateTextSize("Buttons", math.floor(9 + a * 16)) end},
-        {"slider", "Slider Text Size", 50, 0.5, function(a) updateTextSize("Sliders", math.floor(9 + a * 16)) end},
-        {"slider", "Input Fields Size", 50, 0.5, function(a) updateTextSize("Inputs", math.floor(8 + a * 14)) end},
-        {"slider", "Palette Text Size", 50, 0.5, function(a) updateTextSize("Palettes", math.floor(8 + a * 14)) end},
-        {"slider", "Other Text Size", 50, 0.5, function(a) updateTextSize("Labels", math.floor(9 + a * 16)) end},
+        {"section", "Размер элементов"},
+        {"slider", "Размер кнопок копирования и сохранения", 50, 0.5, function(a) updateTextSize("ActionButtons", math.floor(9 + a * 14)) end},
+        {"slider", "Размер обычных кнопок", 50, 0.5, function(a) updateTextSize("Buttons", math.floor(9 + a * 16)) end},
+        {"slider", "Размер текста ползунков", 50, 0.5, function(a) updateTextSize("Sliders", math.floor(9 + a * 16)) end},
+        {"slider", "Размер полей ввода", 50, 0.5, function(a) updateTextSize("Inputs", math.floor(8 + a * 14)) end},
+        {"slider", "Размер текста палитры", 50, 0.5, function(a) updateTextSize("Palettes", math.floor(8 + a * 14)) end},
+        {"slider", "Размер остального текста", 50, 0.5, function(a) updateTextSize("Labels", math.floor(9 + a * 16)) end},
     },
 
 }
