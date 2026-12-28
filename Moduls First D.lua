@@ -555,7 +555,10 @@ table.insert(Elems.windowFrame, window)
 local menuSnowEnabled = false
 local SNOW_TEXTURE_ID = "rbxassetid://111603467636430"
 local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
-local SNOW_OVERLAP = 0        -- align the snow shelf directly with the menu roof
+local SNOW_OVERLAP_RATIO = 0.72 -- most of the snow rests ON the menu, not above it
+local function getSnowOverlap(height)
+    return math.floor(height * SNOW_OVERLAP_RATIO)
+end
 
 local menuSnowLayer = Instance.new("Frame")
 menuSnowLayer.Name = "MenuSnowCap"
@@ -584,16 +587,17 @@ snowTexture.Parent = menuSnowLayer
 
 local function getSnowDisplayHeight()
     local width = math.max(window.AbsoluteSize.X, 1)
-    return math.max(150, math.floor(width / 5.5))
+    return math.max(180, math.floor(width / SNOW_TEXTURE_ASPECT))
 end
 
 local function updateSnowTextureSize()
     if not window or not window.Parent then return end
     local h = getSnowDisplayHeight()
     menuSnowLayer.Size = UDim2.new(1, 0, 0, h)
-    -- The snow image ends exactly at the menu roof: no floating gap.
-    -- A taller display height makes the photographic snow visibly thicker.
-    menuSnowLayer.Position = UDim2.new(0, 0, 0, -h + SNOW_OVERLAP)
+    -- The texture straddles the roof: only its upper 28% sits above the menu;
+    -- the remaining 72% rests over the top edge, like a thick snow cap.
+    local overlap = getSnowOverlap(h)
+    menuSnowLayer.Position = UDim2.new(0, 0, 0, -(h - overlap))
 end
 updateSnowTextureSize()
 window:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSnowTextureSize)
@@ -621,7 +625,7 @@ local function crumbleMenuSnow()
         local bit = Instance.new("Frame")
         bit.Name = "FallingSnow"
         local px = math.random(0, math.max(1, menuSnowLayer.AbsoluteSize.X))
-        local py = math.max(0, menuSnowLayer.AbsoluteSize.Y - SNOW_OVERLAP) + math.random(0, 12)
+        local py = math.max(0, menuSnowLayer.AbsoluteSize.Y - getSnowOverlap(menuSnowLayer.AbsoluteSize.Y)) + math.random(0, 12)
         local side = math.random(2, 5)
         bit.Size = UDim2.fromOffset(side, side)
         bit.Position = UDim2.fromOffset(px, py)
