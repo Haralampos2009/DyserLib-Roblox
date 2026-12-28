@@ -280,6 +280,7 @@ Nav.addTranslations({
     ["History"] = "История",
     ["Themes"] = "Темы",
     ["Cursor"] = "Курсор",
+    ["Cursor Style"] = "Стиль курсора",
     ["Trash"] = "Корзина",
     ["General"] = "Основное",
     ["Main"] = "Главная",
@@ -854,60 +855,323 @@ safe("History tab", function()
     Dyser:SetHistorySink(drawEntry)
 end)
 
--- ── Cursor tab ─────────────────────────────────────────────────────────
--- Settings of the custom cursor. The cursor itself is drawn by the library; UI.cur is its shared state table.
-safe("Cursor tab", function()
-    local cur = UI.cur
-    local Cursor = Window:AddRightTab("Cursor", { Order = 50 })
+-- ── Custom cursor engine (moved out of Module 1) ───────────────────────
+-- All cursor drawing, styles, animation and mouse capture are owned here.
+local cur = UI.cur or {}
+UI.cur = cur
+local CursorRunService = game:GetService("RunService")
+local CursorGuiService = game:GetService("GuiService")
+local cursorRoot = Instance.new("Frame")
+cursorRoot.Name = "DyserCustomCursor"
+cursorRoot.Size = UDim2.fromOffset(1, 1)
+cursorRoot.Position = UDim2.fromOffset(0, 0)
+cursorRoot.BackgroundTransparency = 1
+cursorRoot.BorderSizePixel = 0
+cursorRoot.Active = false
+cursorRoot.Visible = false
+cursorRoot.ZIndex = 10000
+cursorRoot.Parent = screenGui
+cur.frame = cursorRoot
+cur.enabled = cur.enabled ~= false
+cur.inside = false
+cur.hovering = false
+cur.clickAnim = false
+cur.spinEnabled = false
+cur.spinSpeed = 120
+cur.angle = 0
+cur.rainbow = false
+cur.rainbowHue = 0
+cur.rainbowSpeed = 0.8
+cur.color = COLORS.accent
+cur.glowSize = 44
+cur.ringSize = 22
+cur.dotSize = 4
+cur.crossSize = 16
+cur.glowAlpha = 0.8
+cur.ringAlpha = 0
 
-    Cursor:AddSection("Cursor")
+local function cursorFrame(name, size, pos, color, transparency, z, rotation)
+    local obj = Instance.new("Frame")
+    obj.Name = name
+    obj.AnchorPoint = Vector2.new(0.5, 0.5)
+    obj.Size = UDim2.fromOffset(size.X, size.Y)
+    obj.Position = UDim2.fromOffset(pos.X, pos.Y)
+    obj.BackgroundColor3 = color or COLORS.accent
+    obj.BackgroundTransparency = transparency == nil and 0 or transparency
+    obj.BorderSizePixel = 0
+    obj.ZIndex = z or 10001
+    obj.Rotation = rotation or 0
+    obj.Visible = false
+    obj.Parent = cursorRoot
+    return obj
+end
+local function cursorStroke(obj, thickness, transparency)
+    local st = Instance.new("UIStroke")
+    st.Thickness = thickness or 1.5
+    st.Color = cur.color
+    st.Transparency = transparency or 0
+    st.Parent = obj
+    return st
+end
+local function cursorCircle(name, size, filled)
+    local obj = cursorFrame(name, Vector2.new(size, size), Vector2.new(0, 0), cur.color, filled and 0 or 1, 10002)
+    Instance.new("UICorner", obj).CornerRadius = UDim.new(1, 0)
+    if not filled then cursorStroke(obj, 1.5, 0) end
+    return obj
+end
+local function cursorLine(name, length, thickness, angle, x, y)
+    return cursorFrame(name, Vector2.new(length, thickness), Vector2.new(x or 0, y or 0), cur.color, 0, 10003, angle or 0)
+end
+local function cursorOutline(name, size, rotation)
+    local obj = cursorFrame(name, Vector2.new(size, size), Vector2.new(0, 0), cur.color, 1, 10002, rotation or 0)
+    cursorStroke(obj, 1.5, 0)
+    return obj
+end
+
+cur.glow = cursorCircle("Glow", 44, true)
+cur.glow.BackgroundTransparency = cur.glowAlpha
+cur.ring = cursorCircle("Ring", 22, false)
+cur.stroke = cur.ring:FindFirstChildOfClass("UIStroke")
+cur.dot = cursorCircle("CenterDot", 4, true)
+cur.ch = cursorLine("CrossHorizontal", 16, 2, 0)
+cur.cv = cursorLine("CrossVertical", 16, 2, 90)
+local parts = {
+    ring = cur.ring, dot = cur.dot, h = cur.ch, v = cur.cv,
+    outer = cursorCircle("OuterOrbit", 34, false),
+    inner = cursorCircle("InnerOrbit", 12, false),
+    diamond = cursorOutline("Diamond", 22, 45),
+    square = cursorOutline("Square", 22, 0),
+    diagA = cursorLine("DiagonalA", 22, 2, 45),
+    diagB = cursorLine("DiagonalB", 22, 2, -45),
+    radar = cursorLine("RadarSweep", 16, 2, -35, 0, -8),
+}
+local function makeSet(prefix, specs)
+    local out = {}
+    for i, spec in ipairs(specs) do
+        out[i] = cursorLine(prefix .. i, spec[1], spec[2], spec[3], spec[4], spec[5])
+    end
+    return out
+end
+parts.brackets = makeSet("Corner", {
+    {8,2,0,-10,-10},{8,2,90,-10,-10},{8,2,0,10,-10},{8,2,90,10,-10},
+    {8,2,0,-10,10},{8,2,90,-10,10},{8,2,0,10,10},{8,2,90,10,10},
+})
+parts.orbit = {}
+for i=1,4 do
+    local a = math.rad((i-1)*90)
+    local d = cursorCircle("OrbitDot"..i, 4, true)
+    d.Position = UDim2.fromOffset(math.cos(a)*17, math.sin(a)*17)
+    parts.orbit[i] = d
+end
+parts.ticks = makeSet("CompassTick", {
+    {8,2,0,0,-15},{8,2,90,15,0},{8,2,0,0,15},{8,2,90,-15,0},
+})
+parts.arrow = makeSet("Arrow", {{19,2,-45,0,0},{10,2,45,5,-5},{10,2,-135,5,5}})
+parts.petals = {}
+for i=1,4 do
+    local a = math.rad((i-1)*90+45)
+    local d = cursorCircle("Petal"..i, 7, false)
+    d.Position = UDim2.fromOffset(math.cos(a)*8, math.sin(a)*8)
+    parts.petals[i] = d
+end
+parts.starburst = makeSet("StarRay", {
+    {30,2,0,0,0},{30,2,45,0,0},{30,2,90,0,0},{30,2,135,0,0},
+})
+parts.micro = makeSet("MicroTick", {
+    {4,2,0,0,-8},{4,2,90,8,0},{4,2,0,0,8},{4,2,90,-8,0},
+})
+parts.hex = makeSet("HexSide", {
+    {12,2,0,0,-10},{12,2,60,9,-5},{12,2,120,9,5},
+    {12,2,0,0,10},{12,2,60,-9,5},{12,2,120,-9,-5},
+})
+
+-- Every preset has a distinct silhouette/component combination.
+local CURSOR_STYLES = {
+    {"Classic Reticle", {"ring","dot","h","v"}},
+    {"Minimal Point", {"dot","micro"}},
+    {"Double Orbit", {"outer","inner","orbit"}},
+    {"Diamond Lock", {"diamond","dot","diagA","diagB"}},
+    {"Corner Brackets", {"brackets","dot"}},
+    {"Starburst", {"dot","starburst"}},
+    {"Halo Pulse", {"outer","dot"}},
+    {"Precision Cross", {"outer","h","v","micro"}},
+    {"Square Target", {"square","dot","brackets"}},
+    {"Orbit Four", {"dot","orbit","outer"}},
+    {"Compass", {"ticks","diamond","dot"}},
+    {"Hex Lock", {"hex","dot"}},
+    {"Arrowhead", {"arrow"}},
+    {"Four Petal", {"petals","dot"}},
+    {"Radar Sweep", {"outer","radar","dot"}},
+    {"X-Focus", {"diagA","diagB","dot"}},
+    {"Triple Ring", {"outer","inner","ring","dot"}},
+    {"Micro Grid", {"micro","ticks","dot"}},
+    {"Diamond Orbit", {"diamond","orbit","outer"}},
+    {"Crosshair Plus", {"h","v","ring"}},
+}
+local styleNames = {}
+local allParts = {}
+for key, obj in pairs(parts) do
+    if typeof(obj) == "Instance" then allParts[#allParts+1] = obj
+    elseif type(obj) == "table" then for _, child in ipairs(obj) do allParts[#allParts+1] = child end end
+end
+for _, obj in ipairs({cur.glow}) do allParts[#allParts+1] = obj end
+local function setPartVisible(key, visible)
+    local obj = parts[key]
+    if typeof(obj) == "Instance" then obj.Visible = visible
+    elseif type(obj) == "table" then for _, child in ipairs(obj) do child.Visible = visible end end
+end
+local function applyCursorStyle(index)
+    index = math.clamp(math.floor(tonumber(index) or 1), 1, #CURSOR_STYLES)
+    cur.styleIndex = index
+    for key in pairs(parts) do setPartVisible(key, false) end
+    for _, key in ipairs(CURSOR_STYLES[index][2]) do setPartVisible(key, true) end
+    cur.styleName = CURSOR_STYLES[index][1]
+end
+for i, style in ipairs(CURSOR_STYLES) do styleNames[i] = style[1] end
+cur.setStyle = applyCursorStyle
+applyCursorStyle(1)
+
+local function setCursorColor(color)
+    cur.color = color
+    for _, obj in ipairs(cursorRoot:GetDescendants()) do
+        if obj:IsA("Frame") and obj ~= cur.glow then obj.BackgroundColor3 = color end
+        if obj:IsA("UIStroke") then obj.Color = color end
+    end
+    cur.glow.BackgroundColor3 = color
+end
+cur.setColor = setCursorColor
+cur.setHover = function(on)
+    cur.hovering = on and true or false
+    if cur.clickAnim then return end
+    local target = cur.hovering and math.max(28, cur.ringSize) or cur.ringSize
+    TweenService:Create(cur.ring, TweenInfo.new(0.12, Enum.EasingStyle.Sine), {Size=UDim2.fromOffset(target,target)}):Play()
+    if cur.stroke then TweenService:Create(cur.stroke, TweenInfo.new(0.12), {Transparency=cur.hovering and 0.35 or cur.ringAlpha}):Play() end
+end
+cur.pulse = function()
+    if cur.clickAnim then return end
+    cur.clickAnim = true
+    TweenService:Create(cur.ring, TweenInfo.new(0.07), {Size=UDim2.fromOffset(cur.ringSize+8,cur.ringSize+8)}):Play()
+    TweenService:Create(cur.glow, TweenInfo.new(0.07), {BackgroundTransparency=math.max(0.25,cur.glowAlpha-0.25)}):Play()
+    TweenService:Create(cur.dot, TweenInfo.new(0.07), {Size=UDim2.fromOffset(cur.dotSize+3,cur.dotSize+3)}):Play()
+    task.delay(0.1, function()
+        if not cursorRoot.Parent then return end
+        cur.clickAnim = false
+        cur.ring.Size = UDim2.fromOffset(cur.ringSize,cur.ringSize)
+        cur.glow.BackgroundTransparency = cur.glowAlpha
+        cur.dot.Size = UDim2.fromOffset(cur.dotSize,cur.dotSize)
+    end)
+end
+cur.hide = function()
+    cur.inside = false
+    cursorRoot.Visible = false
+    UserInputService.MouseIconEnabled = true
+end
+
+local function updateCursorSize()
+    cur.glow.Size = UDim2.fromOffset(cur.glowSize,cur.glowSize)
+    cur.ring.Size = UDim2.fromOffset(cur.ringSize,cur.ringSize)
+    cur.dot.Size = UDim2.fromOffset(cur.dotSize,cur.dotSize)
+    cur.ch.Size = UDim2.fromOffset(cur.crossSize,2)
+    cur.cv.Size = UDim2.fromOffset(2,cur.crossSize)
+end
+cur.setGlowSize = function(v) cur.glowSize=math.clamp(v,0,100); updateCursorSize(); cur.glow.Visible=cur.glowSize>0 end
+cur.setRingSize = function(v) cur.ringSize=math.clamp(v,0,100); updateCursorSize() end
+cur.setDotSize = function(v) cur.dotSize=math.clamp(v,1,100); updateCursorSize() end
+cur.setCrossSize = function(v) cur.crossSize=math.clamp(v,1,100); updateCursorSize() end
+cur.setGlowAlpha = function(v) cur.glowAlpha=math.clamp(v,0,1); cur.glow.BackgroundTransparency=cur.glowAlpha end
+cur.setRingAlpha = function(v) cur.ringAlpha=math.clamp(v,0,1); if cur.stroke then cur.stroke.Transparency=cur.ringAlpha end end
+updateCursorSize()
+cur.glow.Visible = cur.glowSize > 0
+
+local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
+    if not cur.enabled or not screenGui.Enabled or not cursorRoot.Parent then
+        if cur.inside then cur.hide() end
+        return
+    end
+    if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+        if cur.inside then cur.hide() end
+        return
+    end
+    local ok, mouse = pcall(function() return UserInputService:GetMouseLocation() end)
+    if not ok then return end
+    local win = screenGui:FindFirstChild("MenuWindow")
+    if not win or not win.Visible then if cur.inside then cur.hide() end; return end
+    local inset = CursorGuiService:GetGuiInset()
+    local pos = win.AbsolutePosition
+    local size = win.AbsoluteSize
+    local top = pos.Y + inset.Y
+    local inside = mouse.X >= pos.X and mouse.X <= pos.X + size.X
+        and mouse.Y >= top and mouse.Y <= top + size.Y
+    if not inside then
+        if cur.inside then cur.hide() end
+        return
+    end
+    cursorRoot.Position = UDim2.fromOffset(mouse.X, mouse.Y)
+    cursorRoot.Visible = true
+    if not cur.inside then cur.inside = true; UserInputService.MouseIconEnabled = false end
+    if cur.spinEnabled then
+        cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
+        for _, key in ipairs({"ring","outer","inner","diamond","square","h","v","diagA","diagB","radar"}) do
+            local obj = parts[key]
+            if obj and obj.Parent then obj.Rotation = cur.angle end
+        end
+        for _, key in ipairs({"brackets","orbit","ticks","arrow","petals","starburst","micro","hex"}) do
+            for _, obj in ipairs(parts[key]) do obj.Rotation = cur.angle end
+        end
+    end
+    if cur.rainbow then
+        cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
+        setCursorColor(Color3.fromHSV(cur.rainbowHue, 1, 1))
+    end
+end)
+
+-- ── Cursor tab ─────────────────────────────────────────────────────────
+safe("Cursor tab", function()
+    local Cursor = Window:AddRightTab("Cursor", { Order = 50 })
+    Cursor:AddSection("Cursor Style")
+    Cursor:AddDropdown({ Text = "Cursor Style", Default = 1, Options = styleNames, Callback = function(i)
+        applyCursorStyle(i)
+    end })
     Cursor:AddToggle({ Text = "Enable Cursor", Default = true, Callback = function(v)
         cur.enabled = v
-        if not v then
-            cur.frame.Visible = false
-            UserInputService.MouseIconEnabled = true
-            cur.inside = false
-        end
+        if not v then cur.hide() end
     end })
-    Cursor:AddToggle({ Text = "Spin", Callback = function(v)
+    Cursor:AddSection("Animation")
+    Cursor:AddToggle({ Text = "Spin", Default = false, Callback = function(v)
         cur.spinEnabled = v
         if not v then
             cur.angle = 0
-            cur.ring.Rotation = 0
-            cur.ch.Rotation  = 0
-            cur.cv.Rotation  = 0
+            for _, obj in ipairs(allParts) do obj.Rotation = 0 end
         end
     end })
-    -- slider callbacks receive a number from 0 to 1 (see the note above), so each one converts it to its own range
-    Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a) cur.spinSpeed = a * 360 end })
+    Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a)
+        cur.spinSpeed = a * 360
+    end })
+    Cursor:AddToggle({ Text = "Rainbow", Default = false, Callback = function(v) cur.rainbow = v end })
+    Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a)
+        cur.rainbowSpeed = a * 2.0
+    end })
+    Cursor:AddSection("Appearance")
     Cursor:AddSlider({ Text = "Glow Size", Min = 0, Max = 100, Default = 44, Callback = function(a)
-        local s = math.floor(a * 100 + 0.5)
-        cur.glow.Size = UDim2.fromOffset(s, s)
+        cur.setGlowSize(math.floor(a * 100 + 0.5))
     end })
     Cursor:AddSlider({ Text = "Ring Size", Min = 0, Max = 100, Default = 22, Callback = function(a)
-        local s = math.floor(a * 100 + 0.5)
-        cur.ring.Size = UDim2.fromOffset(s, s)
+        cur.setRingSize(math.floor(a * 100 + 0.5))
     end })
     Cursor:AddSlider({ Text = "Dot Size", Min = 0, Max = 100, Default = 4, Callback = function(a)
-        local s = math.max(1, math.floor(a * 100 + 0.5))
-        cur.dot.Size = UDim2.fromOffset(s, s)
+        cur.setDotSize(math.max(1, math.floor(a * 100 + 0.5)))
     end })
     Cursor:AddSlider({ Text = "Cross Size", Min = 0, Max = 100, Default = 16, Callback = function(a)
-        local s = math.max(1, math.floor(a * 100 + 0.5))
-        cur.ch.Size = UDim2.fromOffset(s, 2)
-        cur.cv.Size = UDim2.fromOffset(2, s)
+        cur.setCrossSize(math.max(1, math.floor(a * 100 + 0.5)))
     end })
-    Cursor:AddSlider({ Text = "Glow Alpha", Min = 0, Max = 100, Default = 80, Callback = function(a) cur.glow.BackgroundTransparency = a end })
-    Cursor:AddSlider({ Text = "Ring Alpha", Min = 0, Max = 100, Default = 0, Callback = function(a) cur.stroke.Transparency = a end })
-    Cursor:AddToggle({ Text = "Rainbow", Callback = function(v) cur.rainbow = v end })
-    Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a) cur.rainbowSpeed = a * 2.0 end })
+    Cursor:AddSlider({ Text = "Glow Alpha", Min = 0, Max = 100, Default = 80, Callback = function(a)
+        cur.setGlowAlpha(a)
+    end })
+    Cursor:AddSlider({ Text = "Ring Alpha", Min = 0, Max = 100, Default = 0, Callback = function(a)
+        cur.setRingAlpha(a)
+    end })
     Cursor:AddColorPicker({ Text = "Cursor Color", Default = COLORS.accent, Callback = function(c)
-        if cur.rainbow then return end
-        cur.glow.BackgroundColor3 = c
-        cur.dot.BackgroundColor3 = c
-        cur.ch.BackgroundColor3 = c
-        cur.cv.BackgroundColor3 = c
-        cur.stroke.Color = c
+        if not cur.rainbow then cur.setColor(c) end
     end })
 end)
 
@@ -2278,6 +2542,7 @@ safe("Hints", function()
 
         -- Cursor
         ["Enable Cursor"] = "Shows the custom cursor while the mouse is over the menu.",
+        ["Cursor Style"] = "Choose a distinct cursor shape.",
         ["Spin"] = "Makes the cursor ring and cross rotate.",
         ["Spin Speed"] = "Rotation speed of the cursor, in degrees per second.",
         ["Glow Size"] = "Size of the soft glow behind the cursor.",
