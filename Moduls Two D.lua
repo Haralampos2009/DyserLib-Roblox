@@ -869,14 +869,25 @@ local cursorGui = Instance.new("ScreenGui")
 cursorGui.Name = "DyserCursorOverlay"
 cursorGui.IgnoreGuiInset = true
 cursorGui.ResetOnSpawn = false
--- Keep the cursor overlay above the menu ScreenGui. The first module assigns
--- the menu the maximum DisplayOrder, so lower it by one before creating this
--- dedicated topmost cursor layer.
-cursorGui.DisplayOrder = 2147483647
-cursorGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+-- Use three explicit display layers. Module 1 gives both the menu and its
+-- reopen-dock the maximum DisplayOrder; if either keeps that value, the cursor
+-- can be drawn underneath it. Lower both existing GUIs before creating the
+-- dedicated cursor overlay at the topmost order.
+local playerGui = cursorParent
 if screenGui then
-    screenGui.DisplayOrder = math.min(screenGui.DisplayOrder, cursorGui.DisplayOrder - 1)
+    screenGui.DisplayOrder = 2147483645
 end
+if playerGui then
+    local dockGui = playerGui:FindFirstChild("DyserDock")
+    if dockGui and dockGui:IsA("ScreenGui") then
+        dockGui.DisplayOrder = 2147483646
+    end
+end
+cursorGui.DisplayOrder = 2147483647
+-- Sibling ordering keeps the cursor's own layers ordered normally; the
+-- ScreenGui DisplayOrder, not an extreme ZIndex, puts the whole cursor above
+-- the menu and dock.
+cursorGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 cursorGui.Parent = cursorParent or screenGui
 
 local cursorRoot = Instance.new("Frame")
@@ -887,7 +898,7 @@ cursorRoot.BackgroundTransparency = 1
 cursorRoot.BorderSizePixel = 0
 cursorRoot.Active = false
 cursorRoot.Visible = false
-cursorRoot.ZIndex = 2147483647
+cursorRoot.ZIndex = 1000
 cursorRoot.Parent = cursorGui
 local cursorScale = Instance.new("UIScale")
 cursorScale.Name = "CursorSizeScale"
