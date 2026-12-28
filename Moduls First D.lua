@@ -550,48 +550,65 @@ Track.WindowBG(window)
 table.insert(Elems.windowFrame, window)
 
 -- ===================== PHOTOREALISTIC MENU SNOW CAP =====================
--- Uploaded snow texture. The image is decorative and does not cover the menu controls.
+-- Photographic snow rests on the menu's top edge. The top bar is rendered above it,
+-- so the logo, tabs and avatar remain readable and clickable.
 local menuSnowEnabled = false
 local SNOW_TEXTURE_ID = "rbxassetid://111603467636430"
+local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
+local SNOW_OVERLAP = 38       -- amount of snow draping over the menu edge
 
 local menuSnowLayer = Instance.new("Frame")
 menuSnowLayer.Name = "MenuSnowCap"
 menuSnowLayer.BackgroundTransparency = 1
 menuSnowLayer.BorderSizePixel = 0
-menuSnowLayer.ClipsDescendants = false
+menuSnowLayer.ClipsDescendants = true
 menuSnowLayer.Active = false
 menuSnowLayer.Selectable = false
 menuSnowLayer.Visible = false
-menuSnowLayer.Position = UDim2.new(0, 0, 0, -48)
-menuSnowLayer.Size = UDim2.new(1, 0, 0, 64)
-menuSnowLayer.ZIndex = 1000
+menuSnowLayer.ZIndex = 2
 menuSnowLayer.Parent = window
 
 local snowTexture = Instance.new("ImageLabel")
 snowTexture.Name = "PhotographicSnowTexture"
 snowTexture.BackgroundTransparency = 1
 snowTexture.BorderSizePixel = 0
-snowTexture.Position = UDim2.new(0, 0, 0, 0)
-snowTexture.Size = UDim2.new(1, 0, 1, 0)
+snowTexture.Position = UDim2.fromScale(0, 0)
+snowTexture.Size = UDim2.fromScale(1, 1)
 snowTexture.Image = SNOW_TEXTURE_ID
 snowTexture.ScaleType = Enum.ScaleType.Stretch
 snowTexture.ImageTransparency = 0
 snowTexture.Active = false
 snowTexture.Selectable = false
-snowTexture.ZIndex = 1001
+snowTexture.ZIndex = 2
 snowTexture.Parent = menuSnowLayer
 
--- Only the narrow snow strip is clickable; the rest of the menu remains interactive.
+local function getSnowDisplayHeight()
+    local width = math.max(window.AbsoluteSize.X, 1)
+    return math.max(180, math.floor(width / SNOW_TEXTURE_ASPECT))
+end
+
+local function updateSnowTextureSize()
+    if not window or not window.Parent then return end
+    local h = getSnowDisplayHeight()
+    menuSnowLayer.Size = UDim2.new(1, 0, 0, h)
+    -- Align the bottom of the texture with the chosen overlap at the menu's top edge.
+    menuSnowLayer.Position = UDim2.new(0, 0, 0, SNOW_OVERLAP - h)
+end
+updateSnowTextureSize()
+window:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSnowTextureSize)
+
+-- Only the part of the snow that hangs ABOVE the menu can be clicked.
+-- The top bar and its controls sit above the snow layer and are not intercepted.
 local snowClickTarget = Instance.new("TextButton")
 snowClickTarget.Name = "SnowCrumbleClick"
 snowClickTarget.BackgroundTransparency = 1
 snowClickTarget.BorderSizePixel = 0
 snowClickTarget.Position = UDim2.new(0, 0, 0, 0)
-snowClickTarget.Size = UDim2.new(1, 0, 0, 43)
+snowClickTarget.Size = UDim2.new(1, 0, 1, -SNOW_OVERLAP)
 snowClickTarget.Text = ""
 snowClickTarget.AutoButtonColor = false
 snowClickTarget.Active = true
-snowClickTarget.ZIndex = 1002
+snowClickTarget.ZIndex = 3
 snowClickTarget.Parent = menuSnowLayer
 
 local snowCrumbling = false
@@ -600,19 +617,18 @@ local function crumbleMenuSnow()
     snowCrumbling = true
     snowClickTarget.Active = false
 
-    -- Small falling powder particles accompany the texture fading away.
     for i = 1, 34 do
         local bit = Instance.new("Frame")
         bit.Name = "FallingSnow"
         local px = math.random(0, math.max(1, menuSnowLayer.AbsoluteSize.X))
-        local py = math.random(7, 35)
+        local py = math.max(0, menuSnowLayer.AbsoluteSize.Y - SNOW_OVERLAP) + math.random(0, 12)
         local side = math.random(2, 5)
         bit.Size = UDim2.fromOffset(side, side)
         bit.Position = UDim2.fromOffset(px, py)
         bit.BackgroundColor3 = Color3.fromRGB(239, 248, 255)
         bit.BackgroundTransparency = math.random() * 0.2
         bit.BorderSizePixel = 0
-        bit.ZIndex = 1003
+        bit.ZIndex = 4
         bit.Parent = menuSnowLayer
         local round = Instance.new("UICorner")
         round.CornerRadius = UDim.new(1, 0)
@@ -810,7 +826,7 @@ stroke(outerL,Color3.fromRGB(16,16,16),2,0)
 
 -- ── TOPBAR ──
 local topBar=Instance.new("Frame",window)
-topBar.Name="TopBar"; topBar.Size=UDim2.new(1,0,0,SIZES.topBar)
+topBar.Name="TopBar"; topBar.ZIndex=10; topBar.Size=UDim2.new(1,0,0,SIZES.topBar)
 topBar.BorderSizePixel=0
 Track.Panel2BG(topBar)
 
@@ -878,6 +894,9 @@ corner(minimizeBtn,4); stroke(minimizeBtn,COLORS.lineLight,1,.15); bindCursorHov
 
 local closeBtn=label(topBar,"TextButton",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-7,0,5), Size=UDim2.fromOffset(20,20),BackgroundTransparency=0,BackgroundColor3=Color3.fromRGB(8,8,9), Text="x",TextSize=18,Font=Enum.Font.GothamBold,AutoButtonColor=false, Category="Buttons"})
 corner(closeBtn,4); stroke(closeBtn,COLORS.lineLight,1,.15); bindCursorHover(closeBtn)
+for _, topBarObject in ipairs(topBar:GetDescendants()) do
+    if topBarObject:IsA("GuiObject") then topBarObject.ZIndex = math.max(topBarObject.ZIndex, 10) end
+end
 
 -- ── BODY ──
 body=Instance.new("Frame",window)
