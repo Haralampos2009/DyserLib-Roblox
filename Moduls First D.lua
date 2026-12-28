@@ -570,8 +570,8 @@ local snowCap = Instance.new("Frame")
 snowCap.Name = "SnowBank"
 snowCap.BackgroundColor3 = Color3.fromRGB(238, 246, 255)
 snowCap.BorderSizePixel = 0
-snowCap.Position = UDim2.new(0, 0, 0, 17)
-snowCap.Size = UDim2.new(1, 0, 0, 12)
+snowCap.Position = UDim2.new(0, 0, 0, 12)
+snowCap.Size = UDim2.new(1, 0, 0, 16)
 snowCap.ZIndex = 1001
 snowCap.Parent = menuSnowLayer
 
@@ -591,7 +591,7 @@ snowUnderShadow.BackgroundColor3 = Color3.fromRGB(145, 169, 197)
 snowUnderShadow.BackgroundTransparency = 0.48
 snowUnderShadow.BorderSizePixel = 0
 snowUnderShadow.Position = UDim2.new(0, 0, 0, 26)
-snowUnderShadow.Size = UDim2.new(1, 0, 0, 3)
+snowUnderShadow.Size = UDim2.new(1, 0, 0, 4)
 snowUnderShadow.ZIndex = 1002
 snowUnderShadow.Parent = menuSnowLayer
 
@@ -612,9 +612,9 @@ for i = 1, moundCount do
     mound.AnchorPoint = Vector2.new(0.5, 1)
     local xScale = (i - 0.5) / moundCount
     local widthScale = 1 / moundCount * (1.55 + math.random() * 0.35)
-    local height = 13 + math.random(0, 12)
-    local yOffset = 18 - height
-    mound.Position = UDim2.new(xScale, 0, 0, yOffset + height)
+    local height = 10 + math.random(0, 8)
+    local ridgeBase = 27
+    mound.Position = UDim2.new(xScale, 0, 0, ridgeBase)
     mound.Size = UDim2.new(widthScale, 0, 0, height)
     mound.BackgroundColor3 = (i % 4 == 0)
         and Color3.fromRGB(229, 240, 253)
@@ -661,9 +661,10 @@ end
 local snowConnection = RunService.RenderStepped:Connect(function()
     if not window.Parent then return end
 
-    -- 18 px of snow sits above the menu; the rest overlaps its top edge.
-    menuSnowLayer.Position = UDim2.fromOffset(window.AbsolutePosition.X, window.AbsolutePosition.Y - 18)
-    menuSnowLayer.Size = UDim2.fromOffset(window.AbsoluteSize.X, window.AbsoluteSize.Y + 18)
+    -- Align the snow layer to the menu itself. The snow ridge occupies the top 27 px
+    -- and overlaps the menu's top edge, so it rests on the frame instead of hovering above it.
+    menuSnowLayer.Position = UDim2.fromOffset(window.AbsolutePosition.X, window.AbsolutePosition.Y)
+    menuSnowLayer.Size = UDim2.fromOffset(window.AbsoluteSize.X, window.AbsoluteSize.Y)
     menuSnowLayer.Visible = menuSnowEnabled and window.Visible
 end)
 table.insert(scriptConnections, snowConnection)
