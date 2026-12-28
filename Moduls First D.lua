@@ -563,61 +563,96 @@ menuSnowLayer.Active = false
 menuSnowLayer.Selectable = false
 menuSnowLayer.Visible = false
 menuSnowLayer.ZIndex = 1000
--- Keep the snow as a ScreenGui sibling so it is actually drawn above the entire menu.
 menuSnowLayer.Parent = screenGui
 
 local menuSnowflakes = {}
-local function makeMenuSnowflake()
+local function makeMenuSnowflake(index)
     local dot = Instance.new("Frame")
     dot.Name = "Snowflake"
-    local size = math.random(2, 5)
+    local size = math.random(2, 6)
     dot.Size = UDim2.fromOffset(size, size)
-    dot.Position = UDim2.fromOffset(math.random(0, 800), math.random(-800, 0))
-    dot.BackgroundColor3 = Color3.fromRGB(245, 249, 255)
-    dot.BackgroundTransparency = 0.12 + math.random() * 0.42
+    dot.BackgroundColor3 = Color3.fromRGB(248, 251, 255)
+    dot.BackgroundTransparency = 0.04 + math.random() * 0.28
     dot.BorderSizePixel = 0
     dot.Active = false
     dot.Selectable = false
     dot.ZIndex = 1001
     dot.Parent = menuSnowLayer
+
     local round = Instance.new("UICorner")
     round.CornerRadius = UDim.new(1, 0)
     round.Parent = dot
+
     local glow = Instance.new("UIStroke")
-    glow.Color = Color3.fromRGB(220, 235, 255)
-    glow.Thickness = 0.6
-    glow.Transparency = 0.55
+    glow.Color = Color3.fromRGB(225, 240, 255)
+    glow.Thickness = (size >= 5) and 1 or 0.6
+    glow.Transparency = 0.35
     glow.Parent = dot
-    return {object=dot, x=math.random(0, 800), y=math.random(-800, 0), speed=22+math.random()*48,
-        drift=8+math.random()*22, phase=math.random()*6.28, size=size}
+
+    return {
+        object = dot,
+        x = 0,
+        y = 0,
+        speed = 38 + math.random() * 82,
+        drift = 12 + math.random() * 34,
+        phase = math.random() * 6.28,
+        size = size,
+        sway = math.random() * 2 + 0.5
+    }
 end
-for _ = 1, 72 do menuSnowflakes[#menuSnowflakes+1] = makeMenuSnowflake() end
+
+-- Dense snowfall: many small flakes plus larger, brighter flakes in front.
+for i = 1, 260 do
+    menuSnowflakes[#menuSnowflakes + 1] = makeMenuSnowflake(i)
+end
+
 local function setMenuSnow(v)
-    menuSnowEnabled = v == true
-    menuSnowLayer.Visible = menuSnowEnabled
+    menuSnowEnabled = (v == true)
+    menuSnowLayer.Visible = menuSnowEnabled and window.Visible
 end
+
 local snowClock = 0
 local snowConnection = RunService.RenderStepped:Connect(function(dt)
     if not window.Parent then return end
-    -- Overlay follows the menu if it is moved or resized.
+
+    -- The snow covers exactly the menu: from its top edge to its bottom edge.
     menuSnowLayer.Position = UDim2.fromOffset(window.AbsolutePosition.X, window.AbsolutePosition.Y)
     menuSnowLayer.Size = UDim2.fromOffset(window.AbsoluteSize.X, window.AbsoluteSize.Y)
+
     if not menuSnowEnabled or not window.Visible then
         menuSnowLayer.Visible = false
         return
     end
+
     menuSnowLayer.Visible = true
     snowClock = snowClock + dt
+
     local bounds = menuSnowLayer.AbsoluteSize
     if bounds.X <= 0 or bounds.Y <= 0 then return end
+
     for _, flake in ipairs(menuSnowflakes) do
+        -- On first display, distribute flakes over the whole menu so the snowfall is immediately obvious.
+        if not flake.initialized then
+            flake.x = math.random(0, math.max(1, bounds.X))
+            flake.y = math.random(0, math.max(1, bounds.Y))
+            flake.initialized = true
+        end
+
         flake.y = flake.y + flake.speed * dt
-        flake.x = flake.x + math.sin(snowClock * 1.15 + flake.phase) * flake.drift * dt
-        if flake.y > bounds.Y + 8 then
-            flake.y = -math.random(12, 180)
+        flake.x = flake.x + math.sin(snowClock * flake.sway + flake.phase) * flake.drift * dt
+
+        -- Every flake disappears at the bottom and respawns at the very top edge.
+        if flake.y > bounds.Y + flake.size then
+            flake.y = -flake.size - math.random(0, 30)
             flake.x = math.random(0, math.max(1, bounds.X))
         end
-        if flake.x < -8 then flake.x = bounds.X + 4 elseif flake.x > bounds.X + 8 then flake.x = -4 end
+
+        if flake.x < -flake.size then
+            flake.x = bounds.X + flake.size
+        elseif flake.x > bounds.X + flake.size then
+            flake.x = -flake.size
+        end
+
         flake.object.Position = UDim2.fromOffset(flake.x, flake.y)
     end
 end)
