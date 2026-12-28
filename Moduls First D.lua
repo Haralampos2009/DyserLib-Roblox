@@ -552,10 +552,11 @@ table.insert(Elems.windowFrame, window)
 -- ===================== MENU SNOWFALL =====================
 -- Decorative snow is rendered above the menu without capturing mouse input.
 local menuSnowEnabled = false
+
+-- A stationary snow cap that rests on the top edge of the menu.
+-- The overlay begins slightly above the menu so the snow is visible outside its top border.
 local menuSnowLayer = Instance.new("Frame")
-menuSnowLayer.Name = "MenuSnowfall"
-menuSnowLayer.Size = UDim2.fromOffset(0, 0)
-menuSnowLayer.Position = UDim2.fromOffset(0, 0)
+menuSnowLayer.Name = "MenuSnowCap"
 menuSnowLayer.BackgroundTransparency = 1
 menuSnowLayer.BorderSizePixel = 0
 menuSnowLayer.ClipsDescendants = true
@@ -565,45 +566,91 @@ menuSnowLayer.Visible = false
 menuSnowLayer.ZIndex = 1000
 menuSnowLayer.Parent = screenGui
 
-local menuSnowflakes = {}
-local function makeMenuSnowflake(index)
-    local dot = Instance.new("Frame")
-    dot.Name = "Snowflake"
-    local size = math.random(2, 6)
-    dot.Size = UDim2.fromOffset(size, size)
-    dot.BackgroundColor3 = Color3.fromRGB(248, 251, 255)
-    dot.BackgroundTransparency = 0.04 + math.random() * 0.28
-    dot.BorderSizePixel = 0
-    dot.Active = false
-    dot.Selectable = false
-    dot.ZIndex = 1001
-    dot.Parent = menuSnowLayer
+local snowCap = Instance.new("Frame")
+snowCap.Name = "SnowBank"
+snowCap.BackgroundColor3 = Color3.fromRGB(238, 246, 255)
+snowCap.BorderSizePixel = 0
+snowCap.Position = UDim2.new(0, 0, 0, 17)
+snowCap.Size = UDim2.new(1, 0, 0, 12)
+snowCap.ZIndex = 1001
+snowCap.Parent = menuSnowLayer
+
+local capGradient = Instance.new("UIGradient")
+capGradient.Rotation = 90
+capGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(0.55, Color3.fromRGB(239, 247, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(207, 222, 240))
+})
+capGradient.Parent = snowCap
+
+-- Soft cool shadow under the snow makes it look like a layer resting on the frame.
+local snowUnderShadow = Instance.new("Frame")
+snowUnderShadow.Name = "SnowUndersideShadow"
+snowUnderShadow.BackgroundColor3 = Color3.fromRGB(145, 169, 197)
+snowUnderShadow.BackgroundTransparency = 0.48
+snowUnderShadow.BorderSizePixel = 0
+snowUnderShadow.Position = UDim2.new(0, 0, 0, 26)
+snowUnderShadow.Size = UDim2.new(1, 0, 0, 3)
+snowUnderShadow.ZIndex = 1002
+snowUnderShadow.Parent = menuSnowLayer
+
+local shadowGradient = Instance.new("UIGradient")
+shadowGradient.Rotation = 90
+shadowGradient.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 0.15),
+    NumberSequenceKeypoint.new(1, 1)
+})
+shadowGradient.Parent = snowUnderShadow
+
+-- Overlapping rounded mounds form one continuous, uneven snowdrift (not falling dots).
+local snowMounds = {}
+local moundCount = 22
+for i = 1, moundCount do
+    local mound = Instance.new("Frame")
+    mound.Name = "SnowMound"
+    mound.AnchorPoint = Vector2.new(0.5, 1)
+    local xScale = (i - 0.5) / moundCount
+    local widthScale = 1 / moundCount * (1.55 + math.random() * 0.35)
+    local height = 13 + math.random(0, 12)
+    local yOffset = 18 - height
+    mound.Position = UDim2.new(xScale, 0, 0, yOffset + height)
+    mound.Size = UDim2.new(widthScale, 0, 0, height)
+    mound.BackgroundColor3 = (i % 4 == 0)
+        and Color3.fromRGB(229, 240, 253)
+        or Color3.fromRGB(250, 253, 255)
+    mound.BackgroundTransparency = 0
+    mound.BorderSizePixel = 0
+    mound.ZIndex = 1003
+    mound.Parent = menuSnowLayer
 
     local round = Instance.new("UICorner")
     round.CornerRadius = UDim.new(1, 0)
-    round.Parent = dot
+    round.Parent = mound
 
-    local glow = Instance.new("UIStroke")
-    glow.Color = Color3.fromRGB(225, 240, 255)
-    glow.Thickness = (size >= 5) and 1 or 0.6
-    glow.Transparency = 0.35
-    glow.Parent = dot
+    local moundGradient = Instance.new("UIGradient")
+    moundGradient.Rotation = 90
+    moundGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(222, 236, 252))
+    })
+    moundGradient.Parent = mound
 
-    return {
-        object = dot,
-        x = 0,
-        y = 0,
-        speed = 38 + math.random() * 82,
-        drift = 12 + math.random() * 34,
-        phase = math.random() * 6.28,
-        size = size,
-        sway = math.random() * 2 + 0.5
-    }
+    snowMounds[#snowMounds + 1] = mound
 end
 
--- Dense snowfall: many small flakes plus larger, brighter flakes in front.
-for i = 1, 260 do
-    menuSnowflakes[#menuSnowflakes + 1] = makeMenuSnowflake(i)
+-- A few subtle crystalline highlights along the ridge add depth without looking like particles.
+for i = 1, 9 do
+    local glint = Instance.new("Frame")
+    glint.Name = "SnowHighlight"
+    glint.BorderSizePixel = 0
+    glint.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    glint.BackgroundTransparency = 0.18
+    glint.Size = UDim2.new(0, 12 + math.random(0, 22), 0, 2)
+    glint.Position = UDim2.new((i - 1) / 9 + 0.02, 0, 0, 5 + math.random(0, 8))
+    glint.Rotation = math.random(-8, 8)
+    glint.ZIndex = 1004
+    glint.Parent = menuSnowLayer
 end
 
 local function setMenuSnow(v)
@@ -611,50 +658,13 @@ local function setMenuSnow(v)
     menuSnowLayer.Visible = menuSnowEnabled and window.Visible
 end
 
-local snowClock = 0
-local snowConnection = RunService.RenderStepped:Connect(function(dt)
+local snowConnection = RunService.RenderStepped:Connect(function()
     if not window.Parent then return end
 
-    -- The snow covers exactly the menu: from its top edge to its bottom edge.
-    menuSnowLayer.Position = UDim2.fromOffset(window.AbsolutePosition.X, window.AbsolutePosition.Y)
-    menuSnowLayer.Size = UDim2.fromOffset(window.AbsoluteSize.X, window.AbsoluteSize.Y)
-
-    if not menuSnowEnabled or not window.Visible then
-        menuSnowLayer.Visible = false
-        return
-    end
-
-    menuSnowLayer.Visible = true
-    snowClock = snowClock + dt
-
-    local bounds = menuSnowLayer.AbsoluteSize
-    if bounds.X <= 0 or bounds.Y <= 0 then return end
-
-    for _, flake in ipairs(menuSnowflakes) do
-        -- On first display, distribute flakes over the whole menu so the snowfall is immediately obvious.
-        if not flake.initialized then
-            flake.x = math.random(0, math.max(1, bounds.X))
-            flake.y = math.random(0, math.max(1, bounds.Y))
-            flake.initialized = true
-        end
-
-        flake.y = flake.y + flake.speed * dt
-        flake.x = flake.x + math.sin(snowClock * flake.sway + flake.phase) * flake.drift * dt
-
-        -- Every flake disappears at the bottom and respawns at the very top edge.
-        if flake.y > bounds.Y + flake.size then
-            flake.y = -flake.size - math.random(0, 30)
-            flake.x = math.random(0, math.max(1, bounds.X))
-        end
-
-        if flake.x < -flake.size then
-            flake.x = bounds.X + flake.size
-        elseif flake.x > bounds.X + flake.size then
-            flake.x = -flake.size
-        end
-
-        flake.object.Position = UDim2.fromOffset(flake.x, flake.y)
-    end
+    -- 18 px of snow sits above the menu; the rest overlaps its top edge.
+    menuSnowLayer.Position = UDim2.fromOffset(window.AbsolutePosition.X, window.AbsolutePosition.Y - 18)
+    menuSnowLayer.Size = UDim2.fromOffset(window.AbsoluteSize.X, window.AbsoluteSize.Y + 18)
+    menuSnowLayer.Visible = menuSnowEnabled and window.Visible
 end)
 table.insert(scriptConnections, snowConnection)
 
