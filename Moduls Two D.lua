@@ -1301,6 +1301,81 @@ safe("Cursor tab", function()
         cur.userColor = c
         if not cur.rainbow then cur.setColor(c) end
     end })
+
+    -- Manual per-weapon recoil profile editor. This stores tuning values only;
+    -- the owning game's weapon code must read these values to apply game recoil.
+    Cursor:AddSection("Weapon Recoil Profiles")
+    local HttpService = game:GetService("HttpService")
+    local recoilFile = "DyserLib/recoil_profiles.json"
+    local recoilProfiles = {}
+    local recoilName = "AK-47"
+    local recoilValues = { vertical = 0.50, horizontal = 0.50, strength = 0.50, smoothness = 0.50 }
+
+    local function recoilRead()
+        if type(readfile) ~= "function" or type(isfile) ~= "function" then return end
+        local ok, raw = pcall(function()
+            if isfile(recoilFile) then return readfile(recoilFile) end
+            return nil
+        end)
+        if ok and type(raw) == "string" and raw ~= "" then
+            local decodedOk, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+            if decodedOk and type(decoded) == "table" then recoilProfiles = decoded end
+        end
+    end
+    local function recoilWrite()
+        if type(writefile) ~= "function" then
+            warn("[Dyser] Profile storage is unavailable in this environment; profiles remain session-only.")
+            return false
+        end
+        pcall(function() if type(makefolder) == "function" and (type(isfolder) ~= "function" or not isfolder("DyserLib")) then makefolder("DyserLib") end end)
+        local ok, err = pcall(function() writefile(recoilFile, HttpService:JSONEncode(recoilProfiles)) end)
+        if not ok then warn("[Dyser] Could not save recoil profiles: " .. tostring(err)) end
+        return ok
+    end
+    recoilRead()
+
+    Cursor:AddInput({ Text = "Weapon / Profile Name", Default = recoilName, Callback = function(value)
+        local name = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if name ~= "" then recoilName = name end
+    end })
+    Cursor:AddSlider({ Text = "Vertical Recoil", Min = 0, Max = 100, Default = 50, Callback = function(v)
+        recoilValues.vertical = math.clamp(tonumber(v) or 0.5, 0, 1)
+    end })
+    Cursor:AddSlider({ Text = "Horizontal Recoil", Min = 0, Max = 100, Default = 50, Callback = function(v)
+        recoilValues.horizontal = math.clamp(tonumber(v) or 0.5, 0, 1)
+    end })
+    Cursor:AddSlider({ Text = "Recoil Strength", Min = 0, Max = 100, Default = 50, Callback = function(v)
+        recoilValues.strength = math.clamp(tonumber(v) or 0.5, 0, 1)
+    end })
+    Cursor:AddSlider({ Text = "Recoil Smoothness", Min = 0, Max = 100, Default = 50, Callback = function(v)
+        recoilValues.smoothness = math.clamp(tonumber(v) or 0.5, 0, 1)
+    end })
+    Cursor:AddButton({ Text = "Save Profile", Callback = function()
+        if recoilName == "" then return end
+        recoilProfiles[recoilName] = {
+            vertical = recoilValues.vertical, horizontal = recoilValues.horizontal,
+            strength = recoilValues.strength, smoothness = recoilValues.smoothness,
+        }
+        if recoilWrite() then print("[Dyser] Saved recoil profile: " .. recoilName) end
+    end })
+    Cursor:AddButton({ Text = "Load Profile", Callback = function()
+        local profile = recoilProfiles[recoilName]
+        if type(profile) ~= "table" then
+            warn("[Dyser] No saved profile named: " .. recoilName)
+            return
+        end
+        recoilValues.vertical = math.clamp(tonumber(profile.vertical) or 0.5, 0, 1)
+        recoilValues.horizontal = math.clamp(tonumber(profile.horizontal) or 0.5, 0, 1)
+        recoilValues.strength = math.clamp(tonumber(profile.strength) or 0.5, 0, 1)
+        recoilValues.smoothness = math.clamp(tonumber(profile.smoothness) or 0.5, 0, 1)
+        print(string.format("[Dyser] Loaded %s | V %.2f | H %.2f | Strength %.2f | Smoothness %.2f", recoilName, recoilValues.vertical, recoilValues.horizontal, recoilValues.strength, recoilValues.smoothness))
+    end })
+    Cursor:AddButton({ Text = "Delete Profile", Callback = function()
+        if recoilProfiles[recoilName] == nil then return end
+        recoilProfiles[recoilName] = nil
+        recoilWrite()
+        print("[Dyser] Deleted recoil profile: " .. recoilName)
+    end })
 end)
 
 -- ── Slider typing (every slider in the menu) ───────────────────────────
