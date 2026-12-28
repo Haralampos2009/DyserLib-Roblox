@@ -555,7 +555,7 @@ table.insert(Elems.windowFrame, window)
 local menuSnowEnabled = false
 local SNOW_TEXTURE_ID = "rbxassetid://111603467636430"
 local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
-local SNOW_OVERLAP = 38       -- amount of snow draping over the menu edge
+local SNOW_OVERLAP = 24       -- only a small part of the snow rests over the menu edge
 
 local menuSnowLayer = Instance.new("Frame")
 menuSnowLayer.Name = "MenuSnowCap"
@@ -584,27 +584,27 @@ snowTexture.Parent = menuSnowLayer
 
 local function getSnowDisplayHeight()
     local width = math.max(window.AbsoluteSize.X, 1)
-    return math.max(180, math.floor(width / SNOW_TEXTURE_ASPECT))
+    return math.max(88, math.floor(width / 8))
 end
 
 local function updateSnowTextureSize()
     if not window or not window.Parent then return end
     local h = getSnowDisplayHeight()
     menuSnowLayer.Size = UDim2.new(1, 0, 0, h)
-    -- Align the bottom of the texture with the chosen overlap at the menu's top edge.
+    -- Keep the snow close to the menu roof: a short section rises above the edge,
+    -- while only SNOW_OVERLAP pixels drape down over the menu itself.
     menuSnowLayer.Position = UDim2.new(0, 0, 0, SNOW_OVERLAP - h)
 end
 updateSnowTextureSize()
 window:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSnowTextureSize)
 
--- Only the part of the snow that hangs ABOVE the menu can be clicked.
--- The top bar and its controls sit above the snow layer and are not intercepted.
+-- Restrict clicks to the snow layer; the top bar and its controls have a higher ZIndex.
 local snowClickTarget = Instance.new("TextButton")
 snowClickTarget.Name = "SnowCrumbleClick"
 snowClickTarget.BackgroundTransparency = 1
 snowClickTarget.BorderSizePixel = 0
 snowClickTarget.Position = UDim2.new(0, 0, 0, 0)
-snowClickTarget.Size = UDim2.new(1, 0, 1, -SNOW_OVERLAP)
+snowClickTarget.Size = UDim2.new(1, 0, 1, 0)
 snowClickTarget.Text = ""
 snowClickTarget.AutoButtonColor = false
 snowClickTarget.Active = true
