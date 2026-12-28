@@ -553,7 +553,7 @@ table.insert(Elems.windowFrame, window)
 -- Photographic snow rests on the menu's top edge. The top bar is rendered above it,
 -- so the logo, tabs and avatar remain readable and clickable.
 local menuSnowEnabled = false
-local SNOW_TEXTURE_ID = "rbxassetid://111603467636430"
+local SNOW_TEXTURE_ID = "rbxassetid://120827090405826"
 local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
 local SNOW_TOP_OFFSET_RATIO = 0.08 -- сдвиг текстуры вниз: нижний край снега совмещается с верхней кромкой меню
 local function getSnowTopOffset(height)
