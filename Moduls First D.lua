@@ -549,6 +549,71 @@ window.Size=UDim2.new(MENU_SIZE.x,0,MENU_SIZE.y,0); window.BorderSizePixel=0; wi
 Track.WindowBG(window)
 table.insert(Elems.windowFrame, window)
 
+-- ===================== MENU SNOWFALL =====================
+-- Decorative snow is rendered above the menu without capturing mouse input.
+local menuSnowEnabled = false
+local menuSnowLayer = Instance.new("Frame")
+menuSnowLayer.Name = "MenuSnowfall"
+menuSnowLayer.Size = UDim2.fromScale(1, 1)
+menuSnowLayer.Position = UDim2.fromScale(0, 0)
+menuSnowLayer.BackgroundTransparency = 1
+menuSnowLayer.BorderSizePixel = 0
+menuSnowLayer.ClipsDescendants = true
+menuSnowLayer.Active = false
+menuSnowLayer.Selectable = false
+menuSnowLayer.Visible = false
+menuSnowLayer.ZIndex = 1000
+menuSnowLayer.Parent = window
+
+local menuSnowflakes = {}
+local function makeMenuSnowflake()
+    local dot = Instance.new("Frame")
+    dot.Name = "Snowflake"
+    local size = math.random(2, 5)
+    dot.Size = UDim2.fromOffset(size, size)
+    dot.Position = UDim2.fromOffset(math.random(0, 800), math.random(-800, 0))
+    dot.BackgroundColor3 = Color3.fromRGB(245, 249, 255)
+    dot.BackgroundTransparency = 0.12 + math.random() * 0.42
+    dot.BorderSizePixel = 0
+    dot.Active = false
+    dot.Selectable = false
+    dot.ZIndex = 1001
+    dot.Parent = menuSnowLayer
+    local round = Instance.new("UICorner")
+    round.CornerRadius = UDim.new(1, 0)
+    round.Parent = dot
+    local glow = Instance.new("UIStroke")
+    glow.Color = Color3.fromRGB(220, 235, 255)
+    glow.Thickness = 0.6
+    glow.Transparency = 0.55
+    glow.Parent = dot
+    return {object=dot, x=math.random(0, 800), y=math.random(-800, 0), speed=22+math.random()*48,
+        drift=8+math.random()*22, phase=math.random()*6.28, size=size}
+end
+for _ = 1, 72 do menuSnowflakes[#menuSnowflakes+1] = makeMenuSnowflake() end
+local function setMenuSnow(v)
+    menuSnowEnabled = v == true
+    menuSnowLayer.Visible = menuSnowEnabled
+end
+local snowClock = 0
+local snowConnection = RunService.RenderStepped:Connect(function(dt)
+    if not menuSnowEnabled or not menuSnowLayer.Visible or not window.Visible then return end
+    snowClock = snowClock + dt
+    local bounds = menuSnowLayer.AbsoluteSize
+    if bounds.X <= 0 or bounds.Y <= 0 then return end
+    for _, flake in ipairs(menuSnowflakes) do
+        flake.y = flake.y + flake.speed * dt
+        flake.x = flake.x + math.sin(snowClock * 1.15 + flake.phase) * flake.drift * dt
+        if flake.y > bounds.Y + 8 then
+            flake.y = -math.random(12, 180)
+            flake.x = math.random(0, math.max(1, bounds.X))
+        end
+        if flake.x < -8 then flake.x = bounds.X + 4 elseif flake.x > bounds.X + 8 then flake.x = -4 end
+        flake.object.Position = UDim2.fromOffset(flake.x, flake.y)
+    end
+end)
+table.insert(scriptConnections, snowConnection)
+
 -- ===================== CUSTOM CURSOR API =====================
 -- Rendering, styles and animation live in Module 2. Module 1 keeps only
 -- this shared state/API so its controls can notify the cursor without owning it.
@@ -1605,6 +1670,7 @@ local TAB_CONTENT = {
         {"section", "UI Styling"},
         {"button", "Bubble Theme", function() setBubbles(true) end},
         {"button", "Solid Theme", function() setBubbles(false) end},
+        {"toggle", "Menu Snowfall", function(v) setMenuSnow(v) end},
         
         {"section", "Colors"},
         {"colorpicker", "Accent Color (Buttons, etc.)", COLORS.accent, function(c)
