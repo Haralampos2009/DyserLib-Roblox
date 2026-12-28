@@ -554,8 +554,8 @@ table.insert(Elems.windowFrame, window)
 local menuSnowEnabled = false
 local menuSnowLayer = Instance.new("Frame")
 menuSnowLayer.Name = "MenuSnowfall"
-menuSnowLayer.Size = UDim2.fromScale(1, 1)
-menuSnowLayer.Position = UDim2.fromScale(0, 0)
+menuSnowLayer.Size = UDim2.fromOffset(0, 0)
+menuSnowLayer.Position = UDim2.fromOffset(0, 0)
 menuSnowLayer.BackgroundTransparency = 1
 menuSnowLayer.BorderSizePixel = 0
 menuSnowLayer.ClipsDescendants = true
@@ -563,7 +563,8 @@ menuSnowLayer.Active = false
 menuSnowLayer.Selectable = false
 menuSnowLayer.Visible = false
 menuSnowLayer.ZIndex = 1000
-menuSnowLayer.Parent = window
+-- Keep the snow as a ScreenGui sibling so it is actually drawn above the entire menu.
+menuSnowLayer.Parent = screenGui
 
 local menuSnowflakes = {}
 local function makeMenuSnowflake()
@@ -597,7 +598,15 @@ local function setMenuSnow(v)
 end
 local snowClock = 0
 local snowConnection = RunService.RenderStepped:Connect(function(dt)
-    if not menuSnowEnabled or not menuSnowLayer.Visible or not window.Visible then return end
+    if not window.Parent then return end
+    -- Overlay follows the menu if it is moved or resized.
+    menuSnowLayer.Position = UDim2.fromOffset(window.AbsolutePosition.X, window.AbsolutePosition.Y)
+    menuSnowLayer.Size = UDim2.fromOffset(window.AbsoluteSize.X, window.AbsoluteSize.Y)
+    if not menuSnowEnabled or not window.Visible then
+        menuSnowLayer.Visible = false
+        return
+    end
+    menuSnowLayer.Visible = true
     snowClock = snowClock + dt
     local bounds = menuSnowLayer.AbsoluteSize
     if bounds.X <= 0 or bounds.Y <= 0 then return end
@@ -1670,7 +1679,8 @@ local TAB_CONTENT = {
         {"section", "UI Styling"},
         {"button", "Bubble Theme", function() setBubbles(true) end},
         {"button", "Solid Theme", function() setBubbles(false) end},
-        {"toggle", "Menu Snowfall", function(v) setMenuSnow(v) end},
+        {"button", "Enable Menu Snow", function() setMenuSnow(true) end},
+        {"button", "Disable Menu Snow", function() setMenuSnow(false) end},
         
         {"section", "Colors"},
         {"colorpicker", "Accent Color (Buttons, etc.)", COLORS.accent, function(c)
