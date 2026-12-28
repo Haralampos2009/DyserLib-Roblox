@@ -878,11 +878,13 @@ cur.hovering = false
 cur.clickAnim = false
 cur.spinEnabled = false
 cur.spinSpeed = 120
+cur.spinDirection = 1
 cur.angle = 0
 cur.rainbow = false
 cur.rainbowHue = 0
 cur.rainbowSpeed = 0.8
 cur.color = COLORS.accent
+cur.userColor = COLORS.accent
 cur.glowSize = 44
 cur.ringSize = 22
 cur.dotSize = 4
@@ -1015,6 +1017,7 @@ for key, obj in pairs(parts) do
     elseif type(obj) == "table" then for _, child in ipairs(obj) do allParts[#allParts+1] = child end end
 end
 for _, obj in ipairs({cur.glow}) do allParts[#allParts+1] = obj end
+for _, obj in ipairs(allParts) do obj:SetAttribute("CursorBaseRotation", obj.Rotation) end
 local function setPartVisible(key, visible)
     local obj = parts[key]
     if typeof(obj) == "Instance" then obj.Visible = visible
@@ -1111,12 +1114,18 @@ local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
     if not cur.inside then cur.inside = true; UserInputService.MouseIconEnabled = false end
     if cur.spinEnabled then
         cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
-        for _, key in ipairs({"ring","outer","inner","diamond","square","h","v","diagA","diagB","radar"}) do
-            local obj = parts[key]
-            if obj and obj.Parent then obj.Rotation = cur.angle end
-        end
-        for _, key in ipairs({"brackets","orbit","ticks","arrow","petals","starburst","micro","hex"}) do
-            for _, obj in ipairs(parts[key]) do obj.Rotation = cur.angle end
+        -- Keep each shape's original angle, then rotate selected pieces in opposite directions.
+        for index, obj in ipairs(allParts) do
+            if obj and obj.Parent then
+                local base = obj:GetAttribute("CursorBaseRotation")
+                if base == nil then
+                    base = obj.Rotation
+                    obj:SetAttribute("CursorBaseRotation", base)
+                end
+                local direction = cur.spinDirection
+                if direction == 0 then direction = (index % 2 == 0) and -1 or 1 end
+                obj.Rotation = base + cur.angle * direction
+            end
         end
     end
     if cur.rainbow then
@@ -1136,41 +1145,36 @@ safe("Cursor tab", function()
         cur.enabled = v
         if not v then cur.hide() end
     end })
-    Cursor:AddSection("Animation")
+    Cursor:AddSection("Motion")
     Cursor:AddToggle({ Text = "Spin", Default = false, Callback = function(v)
         cur.spinEnabled = v
         if not v then
             cur.angle = 0
-            for _, obj in ipairs(allParts) do obj.Rotation = 0 end
+            for _, obj in ipairs(allParts) do
+                local base = obj:GetAttribute("CursorBaseRotation") or 0
+                obj.Rotation = base
+            end
         end
     end })
+    Cursor:AddDropdown({ Text = "Spin Direction", Default = 1,
+        Options = {"Clockwise", "Counter-clockwise", "Opposite directions"},
+        Callback = function(i)
+            cur.spinDirection = (i == 2 and -1) or (i == 3 and 0) or 1
+        end
+    })
     Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a)
         cur.spinSpeed = a * 360
     end })
-    Cursor:AddToggle({ Text = "Rainbow", Default = false, Callback = function(v) cur.rainbow = v end })
-    Cursor:AddSlider({ Text = "Cursor Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a)
-        cur.rainbowSpeed = a * 2.0
+    Cursor:AddToggle({ Text = "Rainbow", Default = false, Callback = function(v)
+        cur.rainbow = v
+        if not v then setCursorColor(cur.userColor) end
     end })
-    Cursor:AddSection("Appearance")
-    Cursor:AddSlider({ Text = "Glow Size", Min = 0, Max = 100, Default = 44, Callback = function(a)
-        cur.setGlowSize(math.floor(a * 100 + 0.5))
+    Cursor:AddSlider({ Text = "Rainbow Speed", Min = 0, Max = 100, Default = 40, Callback = function(a)
+        cur.rainbowSpeed = a * 2
     end })
-    Cursor:AddSlider({ Text = "Ring Size", Min = 0, Max = 100, Default = 22, Callback = function(a)
-        cur.setRingSize(math.floor(a * 100 + 0.5))
-    end })
-    Cursor:AddSlider({ Text = "Dot Size", Min = 0, Max = 100, Default = 4, Callback = function(a)
-        cur.setDotSize(math.max(1, math.floor(a * 100 + 0.5)))
-    end })
-    Cursor:AddSlider({ Text = "Cross Size", Min = 0, Max = 100, Default = 16, Callback = function(a)
-        cur.setCrossSize(math.max(1, math.floor(a * 100 + 0.5)))
-    end })
-    Cursor:AddSlider({ Text = "Glow Alpha", Min = 0, Max = 100, Default = 80, Callback = function(a)
-        cur.setGlowAlpha(a)
-    end })
-    Cursor:AddSlider({ Text = "Ring Alpha", Min = 0, Max = 100, Default = 0, Callback = function(a)
-        cur.setRingAlpha(a)
-    end })
+    Cursor:AddSection("Color")
     Cursor:AddColorPicker({ Text = "Cursor Color", Default = COLORS.accent, Callback = function(c)
+        cur.userColor = c
         if not cur.rainbow then cur.setColor(c) end
     end })
 end)
@@ -2542,17 +2546,13 @@ safe("Hints", function()
 
         -- Cursor
         ["Enable Cursor"] = "Shows the custom cursor while the mouse is over the menu.",
-        ["Cursor Style"] = "Choose a distinct cursor shape.",
-        ["Spin"] = "Makes the cursor ring and cross rotate.",
-        ["Spin Speed"] = "Rotation speed of the cursor, in degrees per second.",
-        ["Glow Size"] = "Size of the soft glow behind the cursor.",
-        ["Ring Size"] = "Size of the ring around the cursor.",
-        ["Dot Size"] = "Size of the dot in the middle.",
-        ["Cross Size"] = "Length of the cross lines.",
-        ["Glow Alpha"] = "Transparency of the glow (right = more see-through).",
-        ["Ring Alpha"] = "Transparency of the ring (right = more see-through).",
-        ["Rainbow"] = "Makes the cursor cycle through all colors.",
-        ["Cursor Color"] = "Color of the cursor (not used while Rainbow is on).",
+        ["Cursor Style"] = "Choose one of the distinct cursor designs.",
+        ["Spin"] = "Turns cursor rotation on or off.",
+        ["Spin Direction"] = "Choose clockwise, counter-clockwise, or opposite rotation for alternating parts.",
+        ["Spin Speed"] = "Controls rotation speed.",
+        ["Rainbow"] = "Cycles the cursor through colors.",
+        ["Rainbow Speed"] = "Controls how quickly the cursor changes color.",
+        ["Cursor Color"] = "Sets the cursor color when Rainbow is off.",
     }
     local done = setmetatable({}, { __mode = "k" })   -- elements that already have a hint
     local function hint(inst, name)
