@@ -555,7 +555,7 @@ table.insert(Elems.windowFrame, window)
 local menuSnowEnabled = false
 local SNOW_TEXTURE_ID = "rbxassetid://111603467636430"
 local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
-local SNOW_OVERLAP = 24       -- only a small part of the snow rests over the menu edge
+local SNOW_OVERLAP = 0        -- align the snow shelf directly with the menu roof
 
 local menuSnowLayer = Instance.new("Frame")
 menuSnowLayer.Name = "MenuSnowCap"
@@ -584,16 +584,16 @@ snowTexture.Parent = menuSnowLayer
 
 local function getSnowDisplayHeight()
     local width = math.max(window.AbsoluteSize.X, 1)
-    return math.max(88, math.floor(width / 8))
+    return math.max(150, math.floor(width / 5.5))
 end
 
 local function updateSnowTextureSize()
     if not window or not window.Parent then return end
     local h = getSnowDisplayHeight()
     menuSnowLayer.Size = UDim2.new(1, 0, 0, h)
-    -- Keep the snow close to the menu roof: a short section rises above the edge,
-    -- while only SNOW_OVERLAP pixels drape down over the menu itself.
-    menuSnowLayer.Position = UDim2.new(0, 0, 0, SNOW_OVERLAP - h)
+    -- The snow image ends exactly at the menu roof: no floating gap.
+    -- A taller display height makes the photographic snow visibly thicker.
+    menuSnowLayer.Position = UDim2.new(0, 0, 0, -h + SNOW_OVERLAP)
 end
 updateSnowTextureSize()
 window:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSnowTextureSize)
