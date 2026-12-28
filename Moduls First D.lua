@@ -549,11 +549,11 @@ window.Size=UDim2.new(MENU_SIZE.x,0,MENU_SIZE.y,0); window.BorderSizePixel=0; wi
 Track.WindowBG(window)
 table.insert(Elems.windowFrame, window)
 
--- ===================== MENU SNOWFALL =====================
--- Decorative snow is rendered above the menu without capturing mouse input.
+-- ===================== PHOTOREALISTIC MENU SNOW CAP =====================
+-- Uploaded snow texture. The image is decorative and does not cover the menu controls.
 local menuSnowEnabled = false
+local SNOW_TEXTURE_ID = "rbxassetid://111603467636430"
 
--- Snow cap is parented directly to the menu, so it cannot drift to a different screen position.
 local menuSnowLayer = Instance.new("Frame")
 menuSnowLayer.Name = "MenuSnowCap"
 menuSnowLayer.BackgroundTransparency = 1
@@ -562,82 +562,98 @@ menuSnowLayer.ClipsDescendants = false
 menuSnowLayer.Active = false
 menuSnowLayer.Selectable = false
 menuSnowLayer.Visible = false
-menuSnowLayer.Position = UDim2.new(0, 0, 0, -13)
-menuSnowLayer.Size = UDim2.new(1, 0, 0, 25)
+menuSnowLayer.Position = UDim2.new(0, 0, 0, -27)
+menuSnowLayer.Size = UDim2.new(1, 0, 0, 43)
 menuSnowLayer.ZIndex = 1000
 menuSnowLayer.Parent = window
 
--- Main compact snow layer: its bottom edge sits directly on the menu's top border.
-local snowBase = Instance.new("Frame")
-snowBase.Name = "SnowBase"
-snowBase.Position = UDim2.new(0, 0, 0, 12)
-snowBase.Size = UDim2.new(1, 0, 0, 13)
-snowBase.BackgroundColor3 = Color3.fromRGB(239, 247, 255)
-snowBase.BorderSizePixel = 0
-snowBase.ZIndex = 1001
-snowBase.Parent = menuSnowLayer
+local snowTexture = Instance.new("ImageLabel")
+snowTexture.Name = "PhotographicSnowTexture"
+snowTexture.BackgroundTransparency = 1
+snowTexture.BorderSizePixel = 0
+snowTexture.Position = UDim2.new(0, 0, 0, 0)
+snowTexture.Size = UDim2.new(1, 0, 1, 0)
+snowTexture.Image = SNOW_TEXTURE_ID
+snowTexture.ScaleType = Enum.ScaleType.Stretch
+snowTexture.ImageTransparency = 0
+snowTexture.Active = false
+snowTexture.Selectable = false
+snowTexture.ZIndex = 1001
+snowTexture.Parent = menuSnowLayer
 
-local snowBaseGradient = Instance.new("UIGradient")
-snowBaseGradient.Rotation = 90
-snowBaseGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-    ColorSequenceKeypoint.new(0.65, Color3.fromRGB(239, 247, 255)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(205, 222, 243))
-})
-snowBaseGradient.Parent = snowBase
+-- Only the narrow snow strip is clickable; the rest of the menu remains interactive.
+local snowClickTarget = Instance.new("TextButton")
+snowClickTarget.Name = "SnowCrumbleClick"
+snowClickTarget.BackgroundTransparency = 1
+snowClickTarget.BorderSizePixel = 0
+snowClickTarget.Position = UDim2.new(0, 0, 0, 0)
+snowClickTarget.Size = UDim2.new(1, 0, 1, 0)
+snowClickTarget.Text = ""
+snowClickTarget.AutoButtonColor = false
+snowClickTarget.Active = true
+snowClickTarget.ZIndex = 1002
+snowClickTarget.Parent = menuSnowLayer
 
--- Low, overlapping drifts create one uneven natural ridge instead of repeated tall bubbles.
-local snowMounds = {}
-local menuWidth = window.AbsoluteSize.X
-local moundX = 0
-while moundX < 1 do
-    local mound = Instance.new("Frame")
-    mound.Name = "SnowDrift"
-    local width = 0.035 + math.random() * 0.045
-    local height = 5 + math.random() * 7
-    mound.AnchorPoint = Vector2.new(0, 1)
-    mound.Position = UDim2.new(moundX, 0, 0, 14)
-    mound.Size = UDim2.new(width, 0, 0, height)
-    mound.BackgroundColor3 = Color3.fromRGB(247, 251, 255)
-    mound.BorderSizePixel = 0
-    mound.ZIndex = 1002
-    mound.Parent = menuSnowLayer
+local snowCrumbling = false
+local function crumbleMenuSnow()
+    if snowCrumbling or not menuSnowEnabled or not menuSnowLayer.Visible then return end
+    snowCrumbling = true
+    snowClickTarget.Active = false
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(1, 0)
-    corner.Parent = mound
+    -- Small falling powder particles accompany the texture fading away.
+    for i = 1, 34 do
+        local bit = Instance.new("Frame")
+        bit.Name = "FallingSnow"
+        local px = math.random(0, math.max(1, menuSnowLayer.AbsoluteSize.X))
+        local py = math.random(7, 35)
+        local side = math.random(2, 5)
+        bit.Size = UDim2.fromOffset(side, side)
+        bit.Position = UDim2.fromOffset(px, py)
+        bit.BackgroundColor3 = Color3.fromRGB(239, 248, 255)
+        bit.BackgroundTransparency = math.random() * 0.2
+        bit.BorderSizePixel = 0
+        bit.ZIndex = 1003
+        bit.Parent = menuSnowLayer
+        local round = Instance.new("UICorner")
+        round.CornerRadius = UDim.new(1, 0)
+        round.Parent = bit
 
-    local gradient = Instance.new("UIGradient")
-    gradient.Rotation = 90
-    gradient.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(218, 234, 251))
-    })
-    gradient.Parent = mound
+        local tween = TweenService:Create(bit, TweenInfo.new(0.5 + math.random() * 0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            Position = UDim2.fromOffset(px + math.random(-20, 20), py + math.random(22, 65)),
+            BackgroundTransparency = 1,
+            Rotation = math.random(-160, 160)
+        })
+        tween:Play()
+        tween.Completed:Connect(function() if bit.Parent then bit:Destroy() end end)
+    end
 
-    snowMounds[#snowMounds + 1] = mound
-    moundX = moundX + width * 0.62
+    TweenService:Create(snowTexture, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        ImageTransparency = 1
+    }):Play()
+
+    task.delay(1.05, function()
+        if menuSnowLayer.Parent then menuSnowLayer.Visible = false end
+        snowCrumbling = false
+    end)
 end
-
--- Thin cool shadow where the snow meets the menu frame.
-local snowContactShadow = Instance.new("Frame")
-snowContactShadow.Name = "SnowContactShadow"
-snowContactShadow.Position = UDim2.new(0, 0, 0, 23)
-snowContactShadow.Size = UDim2.new(1, 0, 0, 2)
-snowContactShadow.BackgroundColor3 = Color3.fromRGB(128, 157, 190)
-snowContactShadow.BackgroundTransparency = 0.55
-snowContactShadow.BorderSizePixel = 0
-snowContactShadow.ZIndex = 1003
-snowContactShadow.Parent = menuSnowLayer
+snowClickTarget.Activated:Connect(crumbleMenuSnow)
 
 local function setMenuSnow(v)
     menuSnowEnabled = (v == true)
+    if menuSnowEnabled then
+        snowCrumbling = false
+        snowTexture.Image = SNOW_TEXTURE_ID
+        snowTexture.ImageTransparency = 0
+        snowClickTarget.Active = true
+    end
     menuSnowLayer.Visible = menuSnowEnabled and window.Visible
 end
 
 local snowVisibilityConnection = RunService.RenderStepped:Connect(function()
     if not window.Parent then return end
-    menuSnowLayer.Visible = menuSnowEnabled and window.Visible
+    if not snowCrumbling then
+        menuSnowLayer.Visible = menuSnowEnabled and window.Visible
+    end
 end)
 table.insert(scriptConnections, snowVisibilityConnection)
 
