@@ -869,8 +869,14 @@ local cursorGui = Instance.new("ScreenGui")
 cursorGui.Name = "DyserCursorOverlay"
 cursorGui.IgnoreGuiInset = true
 cursorGui.ResetOnSpawn = false
-cursorGui.DisplayOrder = 100000
+-- Keep the cursor overlay above the menu ScreenGui. The first module assigns
+-- the menu the maximum DisplayOrder, so lower it by one before creating this
+-- dedicated topmost cursor layer.
+cursorGui.DisplayOrder = 2147483647
 cursorGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+if screenGui then
+    screenGui.DisplayOrder = math.min(screenGui.DisplayOrder, cursorGui.DisplayOrder - 1)
+end
 cursorGui.Parent = cursorParent or screenGui
 
 local cursorRoot = Instance.new("Frame")
@@ -881,7 +887,7 @@ cursorRoot.BackgroundTransparency = 1
 cursorRoot.BorderSizePixel = 0
 cursorRoot.Active = false
 cursorRoot.Visible = false
-cursorRoot.ZIndex = 10000
+cursorRoot.ZIndex = 2147483647
 cursorRoot.Parent = cursorGui
 local cursorScale = Instance.new("UIScale")
 cursorScale.Name = "CursorSizeScale"
