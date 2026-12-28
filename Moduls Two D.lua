@@ -1036,26 +1036,34 @@ fanRotor.ZIndex = 10003
 fanRotor.Visible = false
 fanRotor.Parent = cursorRoot
 parts.fan = fanRotor
--- Four slim blades arranged tangentially in the same clockwise direction.
--- Each blade is a narrow strip; rotating the rotor animates the complete fan.
-local fanBladeLayout = {
-    {0, -11, 90},
-    {11, 0, 180},
-    {0, 11, 270},
-    {-11, 0, 0},
-}
-for i, layout in ipairs(fanBladeLayout) do
+-- Four slim radial blades form a plus. Each blade ends with a short
+-- perpendicular cap, all aligned consistently around the rotor.
+for i = 1, 4 do
+    local angle = math.rad((i - 1) * 90)
+    local cx, cy = math.cos(angle) * 9, math.sin(angle) * 9
     local blade = Instance.new("Frame")
     blade.Name = "FanBlade" .. i
     blade.AnchorPoint = Vector2.new(0.5, 0.5)
-    blade.Position = UDim2.fromOffset(layout[1], layout[2])
-    blade.Size = UDim2.fromOffset(4, 17)
-    blade.Rotation = layout[3]
+    blade.Position = UDim2.fromOffset(cx, cy)
+    blade.Size = UDim2.fromOffset(3, 18)
+    blade.Rotation = (i - 1) * 90
     blade.BackgroundColor3 = cur.color
     blade.BorderSizePixel = 0
     blade.ZIndex = 10004
     blade.Parent = fanRotor
     Instance.new("UICorner", blade).CornerRadius = UDim.new(1, 0)
+
+    local cap = Instance.new("Frame")
+    cap.Name = "FanTip" .. i
+    cap.AnchorPoint = Vector2.new(0.5, 0.5)
+    cap.Position = UDim2.fromOffset(math.cos(angle) * 18, math.sin(angle) * 18)
+    cap.Size = UDim2.fromOffset(8, 2.5)
+    cap.Rotation = (i - 1) * 90 + 90
+    cap.BackgroundColor3 = cur.color
+    cap.BorderSizePixel = 0
+    cap.ZIndex = 10005
+    cap.Parent = fanRotor
+    Instance.new("UICorner", cap).CornerRadius = UDim.new(1, 0)
 end
 local fanHub = cursorCircle("FanHub", 8, true)
 parts.fanHub = fanHub
@@ -1091,7 +1099,21 @@ for key, obj in pairs(parts) do
     elseif type(obj) == "table" then for _, child in ipairs(obj) do allParts[#allParts+1] = child end end
 end
 for _, obj in ipairs({cur.glow}) do allParts[#allParts+1] = obj end
-for _, obj in ipairs(allParts) do obj:SetAttribute("CursorBaseRotation", obj.Rotation) end
+-- Rotate the complete design around the mouse point as one rigid cursor.
+-- Per-element rotation made some presets wobble and spin around their own centers.
+local cursorSpinLayer = Instance.new("Frame")
+cursorSpinLayer.Name = "CursorSpinLayer"
+cursorSpinLayer.AnchorPoint = Vector2.new(0.5, 0.5)
+cursorSpinLayer.Position = UDim2.fromOffset(0, 0)
+cursorSpinLayer.Size = UDim2.fromOffset(1, 1)
+cursorSpinLayer.BackgroundTransparency = 1
+cursorSpinLayer.BorderSizePixel = 0
+cursorSpinLayer.ZIndex = 10000
+cursorSpinLayer.Parent = cursorRoot
+for _, obj in ipairs(allParts) do
+    obj.Parent = cursorSpinLayer
+    obj:SetAttribute("CursorBaseRotation", obj.Rotation)
+end
 local function setPartVisible(key, visible)
     local obj = parts[key]
     if typeof(obj) == "Instance" then obj.Visible = visible
@@ -1219,21 +1241,10 @@ local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
     end
     if cur.spinEnabled then
         cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
-        for index, obj in ipairs(allParts) do
-            if obj and obj.Parent then
-                local base = obj:GetAttribute("CursorBaseRotation")
-                if base == nil then
-                    base = obj.Rotation
-                    obj:SetAttribute("CursorBaseRotation", base)
-                end
-                local direction = cur.spinDirection
-                if direction == 0 then direction = (index % 2 == 0) and -1 or 1 end
-                obj.Rotation = base + cur.angle * direction
-            end
-        end
-    elseif cur.styleIndex == 21 and parts.fan and parts.fan.Parent then
-        -- Fan Spinner is animated by default; the Spin toggle can still control its direction/speed.
-        parts.fan.Rotation = (parts.fan.Rotation + 180 * dt) % 360
+        local direction = cur.spinDirection == -1 and -1 or 1
+        cursorSpinLayer.Rotation = cur.angle * direction
+    else
+        cursorSpinLayer.Rotation = 0
     end
     if cur.rainbow then
         cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
@@ -1266,16 +1277,13 @@ safe("Cursor tab", function()
         cur.spinEnabled = v
         if not v then
             cur.angle = 0
-            for _, obj in ipairs(allParts) do
-                local base = obj:GetAttribute("CursorBaseRotation") or 0
-                obj.Rotation = base
-            end
+            cursorSpinLayer.Rotation = 0
         end
     end })
     Cursor:AddDropdown({ Text = "Spin Direction", Default = 1,
-        Options = {"Clockwise", "Counter-clockwise", "Opposite directions"},
+        Options = {"Clockwise", "Counter-clockwise"},
         Callback = function(i)
-            cur.spinDirection = (i == 2 and -1) or (i == 3 and 0) or 1
+            cur.spinDirection = (i == 2) and -1 or 1
         end
     })
     Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a)
