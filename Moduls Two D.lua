@@ -861,6 +861,18 @@ local cur = UI.cur or {}
 UI.cur = cur
 local CursorRunService = game:GetService("RunService")
 local CursorGuiService = game:GetService("GuiService")
+-- Use a separate overlay so the game cursor can remain visible even while the menu ScreenGui is hidden.
+local cursorParent = screenGui and screenGui.Parent
+local previousCursorGui = cursorParent and cursorParent:FindFirstChild("DyserCursorOverlay")
+if previousCursorGui then previousCursorGui:Destroy() end
+local cursorGui = Instance.new("ScreenGui")
+cursorGui.Name = "DyserCursorOverlay"
+cursorGui.IgnoreGuiInset = true
+cursorGui.ResetOnSpawn = false
+cursorGui.DisplayOrder = 100000
+cursorGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+cursorGui.Parent = cursorParent or screenGui
+
 local cursorRoot = Instance.new("Frame")
 cursorRoot.Name = "DyserCustomCursor"
 cursorRoot.Size = UDim2.fromOffset(1, 1)
@@ -870,9 +882,17 @@ cursorRoot.BorderSizePixel = 0
 cursorRoot.Active = false
 cursorRoot.Visible = false
 cursorRoot.ZIndex = 10000
-cursorRoot.Parent = screenGui
+cursorRoot.Parent = cursorGui
+local cursorScale = Instance.new("UIScale")
+cursorScale.Name = "CursorSizeScale"
+cursorScale.Scale = 1
+cursorScale.Parent = cursorRoot
 cur.frame = cursorRoot
+cur.overlay = cursorGui
 cur.enabled = cur.enabled ~= false
+cur.menuEnabled = true
+cur.gameEnabled = false
+cur.sizeScale = 1
 cur.inside = false
 cur.hovering = false
 cur.clickAnim = false
@@ -987,6 +1007,34 @@ parts.hex = makeSet("HexSide", {
     {12,2,0,0,10},{12,2,60,-9,5},{12,2,120,-9,-5},
 })
 
+-- A small mechanical fan: the rotor turns as one piece, while its hub stays centered.
+local fanRotor = Instance.new("Frame")
+fanRotor.Name = "FanRotor"
+fanRotor.AnchorPoint = Vector2.new(0.5, 0.5)
+fanRotor.Position = UDim2.fromOffset(0, 0)
+fanRotor.Size = UDim2.fromOffset(42, 42)
+fanRotor.BackgroundTransparency = 1
+fanRotor.BorderSizePixel = 0
+fanRotor.ZIndex = 10003
+fanRotor.Visible = false
+fanRotor.Parent = cursorRoot
+parts.fan = fanRotor
+for i = 1, 5 do
+    local blade = Instance.new("Frame")
+    blade.Name = "FanBlade" .. i
+    blade.AnchorPoint = Vector2.new(0.5, 1)
+    blade.Position = UDim2.new(0.5, 0, 0.5, -4)
+    blade.Size = UDim2.fromOffset(7, 16)
+    blade.Rotation = (i - 1) * 72
+    blade.BackgroundColor3 = cur.color
+    blade.BorderSizePixel = 0
+    blade.ZIndex = 10004
+    blade.Parent = fanRotor
+    Instance.new("UICorner", blade).CornerRadius = UDim.new(1, 0)
+end
+local fanHub = cursorCircle("FanHub", 8, true)
+parts.fanHub = fanHub
+
 -- Every preset has a distinct silhouette/component combination.
 local CURSOR_STYLES = {
     {"Classic Reticle", {"ring","dot","h","v"}},
@@ -1009,6 +1057,7 @@ local CURSOR_STYLES = {
     {"Micro Grid", {"micro","ticks","dot"}},
     {"Diamond Orbit", {"diamond","orbit","outer"}},
     {"Crosshair Plus", {"h","v","ring"}},
+    {"Fan Spinner", {"fan","fanHub"}},
 }
 local styleNames = {}
 local allParts = {}
@@ -1043,6 +1092,7 @@ local function setCursorColor(color)
     cur.glow.BackgroundColor3 = color
 end
 cur.setColor = setCursorColor
+local cursorOriginalMouseIconEnabled = nil
 cur.setHover = function(on)
     cur.hovering = on and true or false
     if cur.clickAnim then return end
@@ -1067,7 +1117,10 @@ end
 cur.hide = function()
     cur.inside = false
     cursorRoot.Visible = false
-    UserInputService.MouseIconEnabled = true
+    if cursorOriginalMouseIconEnabled ~= nil then
+        UserInputService.MouseIconEnabled = cursorOriginalMouseIconEnabled
+        cursorOriginalMouseIconEnabled = nil
+    end
 end
 
 local function updateCursorSize()
@@ -1085,9 +1138,13 @@ cur.setGlowAlpha = function(v) cur.glowAlpha=math.clamp(v,0,1); cur.glow.Backgro
 cur.setRingAlpha = function(v) cur.ringAlpha=math.clamp(v,0,1); if cur.stroke then cur.stroke.Transparency=cur.ringAlpha end end
 updateCursorSize()
 cur.glow.Visible = cur.glowSize > 0
+cur.setSizeScale = function(v)
+    cur.sizeScale = math.clamp(tonumber(v) or 100, 50, 200) / 100
+    cursorScale.Scale = cur.sizeScale
+end
 
 local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
-    if not cur.enabled or not screenGui.Enabled or not cursorRoot.Parent then
+    if not cursorRoot.Parent or not cursorGui.Enabled then
         if cur.inside then cur.hide() end
         return
     end
@@ -1097,24 +1154,40 @@ local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
     end
     local ok, mouse = pcall(function() return UserInputService:GetMouseLocation() end)
     if not ok then return end
-    local win = screenGui:FindFirstChild("MenuWindow")
-    if not win or not win.Visible then if cur.inside then cur.hide() end; return end
-    local inset = CursorGuiService:GetGuiInset()
-    local pos = win.AbsolutePosition
-    local size = win.AbsoluteSize
-    local top = pos.Y + inset.Y
-    local inside = mouse.X >= pos.X and mouse.X <= pos.X + size.X
-        and mouse.Y >= top and mouse.Y <= top + size.Y
-    if not inside then
-        if cur.inside then cur.hide() end
+
+    local win = screenGui and screenGui:FindFirstChild("MenuWindow")
+    local menuVisible = screenGui and screenGui.Enabled and win and win.Visible
+    local menuHit = false
+    if menuVisible then
+        local inset = CursorGuiService:GetGuiInset()
+        local pos = win.AbsolutePosition
+        local size = win.AbsoluteSize
+        local top = pos.Y + inset.Y
+        menuHit = mouse.X >= pos.X and mouse.X <= pos.X + size.X
+            and mouse.Y >= top and mouse.Y <= top + size.Y
+    end
+
+    -- The menu region belongs to the menu toggle; everything outside it belongs to the game toggle.
+    local active = false
+    if menuVisible and menuHit then
+        active = cur.enabled and cur.menuEnabled
+    else
+        active = cur.enabled and cur.gameEnabled
+    end
+    if not active then
+        if cur.inside then cur.hide() else cursorRoot.Visible = false end
         return
     end
+
     cursorRoot.Position = UDim2.fromOffset(mouse.X, mouse.Y)
     cursorRoot.Visible = true
-    if not cur.inside then cur.inside = true; UserInputService.MouseIconEnabled = false end
+    if not cur.inside then
+        cur.inside = true
+        cursorOriginalMouseIconEnabled = UserInputService.MouseIconEnabled
+        UserInputService.MouseIconEnabled = false
+    end
     if cur.spinEnabled then
         cur.angle = (cur.angle + cur.spinSpeed * dt) % 360
-        -- Keep each shape's original angle, then rotate selected pieces in opposite directions.
         for index, obj in ipairs(allParts) do
             if obj and obj.Parent then
                 local base = obj:GetAttribute("CursorBaseRotation")
@@ -1127,6 +1200,9 @@ local cursorConnection = gconnect(CursorRunService.RenderStepped, function(dt)
                 obj.Rotation = base + cur.angle * direction
             end
         end
+    elseif cur.styleIndex == 21 and parts.fan and parts.fan.Parent then
+        -- Fan Spinner is animated by default; the Spin toggle can still control its direction/speed.
+        parts.fan.Rotation = (parts.fan.Rotation + 180 * dt) % 360
     end
     if cur.rainbow then
         cur.rainbowHue = (cur.rainbowHue + dt * cur.rainbowSpeed) % 1
@@ -1141,9 +1217,16 @@ safe("Cursor tab", function()
     Cursor:AddDropdown({ Text = "Cursor Style", Default = 1, Options = styleNames, Callback = function(i)
         applyCursorStyle(i)
     end })
-    Cursor:AddToggle({ Text = "Enable Cursor", Default = true, Callback = function(v)
-        cur.enabled = v
-        if not v then cur.hide() end
+    Cursor:AddToggle({ Text = "Menu Cursor", Default = true, Callback = function(v)
+        cur.menuEnabled = v
+        if not v and cur.inside then cur.hide() end
+    end })
+    Cursor:AddToggle({ Text = "Game Cursor", Default = false, Callback = function(v)
+        cur.gameEnabled = v
+        if not v and cur.inside then cur.hide() end
+    end })
+    Cursor:AddSlider({ Text = "Cursor Size", Min = 50, Max = 200, Default = 100, Callback = function(v)
+        cur.setSizeScale(v)
     end })
     Cursor:AddSection("Motion")
     Cursor:AddToggle({ Text = "Spin", Default = false, Callback = function(v)
@@ -1163,7 +1246,7 @@ safe("Cursor tab", function()
         end
     })
     Cursor:AddSlider({ Text = "Spin Speed", Min = 0, Max = 360, Default = 120, Callback = function(a)
-        cur.spinSpeed = a * 360
+        cur.spinSpeed = a
     end })
     Cursor:AddToggle({ Text = "Rainbow", Default = false, Callback = function(v)
         cur.rainbow = v
