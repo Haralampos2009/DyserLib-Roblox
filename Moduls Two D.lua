@@ -117,6 +117,14 @@ local function wrapTab(tab)
             end
         end
     end
+    local rawSubTabs = tab.AddSubTabs
+    if type(rawSubTabs) == "function" then
+        tab.AddSubTabs = function(self, ...)
+            local subs = { rawSubTabs(self, ...) }
+            for _, s in ipairs(subs) do wrapTab(s) end
+            return table.unpack(subs)
+        end
+    end
     return tab
 end
 local rawAddRightTab, rawAddTopTab = Window.AddRightTab, Window.AddTopTab
@@ -277,6 +285,8 @@ end)
 Nav.addTranslations({
     ["Info"] = "Инфо",
     ["Settings"] = "Настройки",
+    ["Menu"] = "Меню",
+    ["System"] = "Система",
     ["History"] = "История",
     ["Themes"] = "Темы",
     ["Cursor"] = "Курсор",
@@ -720,66 +730,75 @@ safe("Settings tab", function()
     -- Move Functions: on = Shift + drag moves functions inside their group and onto other tabs; off = nothing can be moved
     Nav.movingEnabled = true
 
-    Settings:AddSection("Hotkeys")
-    Settings:AddRebind({ Text = "Open / Close Menu", Default = Dyser:GetToggleKey(), Callback = function(keyCode)
+    -- three mini tabs (an older first module has no AddSubTabs: then everything stays on one page)
+    local MenuTab, ServerTab, SystemTab = Settings, Settings, Settings
+    if Settings.AddSubTabs then
+        MenuTab, ServerTab, SystemTab = Settings:AddSubTabs({ "Menu", "Server", "System" })
+    end
+
+    -- ── Menu ──
+    MenuTab:AddSection("Hotkeys")
+    MenuTab:AddRebind({ Text = "Open / Close Menu", Default = Dyser:GetToggleKey(), Callback = function(keyCode)
         Dyser:SetToggleKey(keyCode)
     end })
 
-    Settings:AddSection("Menu Size")
+    MenuTab:AddSection("Menu Size")
     -- click the row to open the list of sizes; the number is a multiplier on top of the automatic screen scale
-    Settings:AddDropdown({ Text = "Size", Default = 2,
+    MenuTab:AddDropdown({ Text = "Size", Default = 2,
         Options = { "Small (x0.75)", "Auto (x1)", "Large (x1.25)", "Extra Large (x1.5)", "Huge (x1.75)", "Maximum (x2)" },
         Callback = function(i) Nav.setMenuSize(({ 0.75, 1, 1.25, 1.5, 1.75, 2 })[i]) end })
 
-    Settings:AddSection("Window")
+    MenuTab:AddSection("Window")
     -- on: the menu can be dragged partly outside the screen (a strip of it always stays visible so you can grab it back)
     -- off: the menu always stays fully inside the screen
-    Settings:AddToggle({ Text = "Allow Off-Screen Drag", Default = true, Callback = function(on)
+    MenuTab:AddToggle({ Text = "Allow Off-Screen Drag", Default = true, Callback = function(on)
         Nav.allowOffscreen = on
         if not on and Nav.keepOnScreen then Nav.keepOnScreen() end   -- pull the menu back in at once
     end })
 
-    Settings:AddSection("Server")
-    Settings:AddButton({ Text = "Rejoin", Callback = function() Nav.rejoin() end })
-    -- which server "Server Hop" picks among the free public servers of this game
-    Settings:AddDropdown({ Text = "Hop To", Default = 1,
-        Options = { "Random server", "Fewest players", "Most players" },
-        Callback = function(i) Nav.hopMode = i end })
-    Settings:AddButton({ Text = "Server Hop", Callback = function() Nav.serverHop() end })
-
-    Settings:AddSection("Layout")
+    MenuTab:AddSection("Layout")
     -- on: hold Left Shift and drag a function to move it (inside its group, or onto another tab). off: functions cannot be moved
-    Settings:AddToggle({ Text = "Move Functions", Default = true, Callback = function(on)
+    MenuTab:AddToggle({ Text = "Move Functions", Default = true, Callback = function(on)
         Nav.movingEnabled = on
         if not on and Nav.hideMoveCovers then Nav.hideMoveCovers() end
     end })
 
-    Settings:AddSection("Language")
+    -- ── Server ──
+    ServerTab:AddSection("Server")
+    ServerTab:AddButton({ Text = "Rejoin", Callback = function() Nav.rejoin() end })
+    -- which server "Server Hop" picks among the free public servers of this game
+    ServerTab:AddDropdown({ Text = "Hop To", Default = 1,
+        Options = { "Random server", "Fewest players", "Most players" },
+        Callback = function(i) Nav.hopMode = i end })
+    ServerTab:AddButton({ Text = "Server Hop", Callback = function() Nav.serverHop() end })
+
+    -- ── System ──
+    SystemTab:AddSection("Language")
     -- the language of all the texts of the menu (see "Language" above): English or Russian
-    Settings:AddDropdown({ Text = "Language", Default = (Nav.language == "ru") and 2 or 1,
+    SystemTab:AddDropdown({ Text = "Language", Default = (Nav.language == "ru") and 2 or 1,
         Options = { "English", "Русский" },
         Callback = function(i) Nav.setLanguage(i == 2 and "ru" or "en") end })
 
-    Settings:AddSection("Console")
+    SystemTab:AddSection("Console")
     -- off (the default): the menu writes nothing to the F9 console. on: errors and notes of the menu are printed there
-    Settings:AddToggle({ Text = "Console Output (F9)", Default = verbose(), Callback = function(on)
+    SystemTab:AddToggle({ Text = "Console Output (F9)", Default = verbose(), Callback = function(on)
         _G.DyserVerbose = on and true or false
         pcall(function() getgenv().DyserVerbose = on and true or false end)
     end })
 
-    Settings:AddSection("Hints")
+    SystemTab:AddSection("Hints")
     -- on: resting the mouse on a tab or function shows what it does. off: no hints are shown anywhere in the menu
-    Settings:AddToggle({ Text = "Show Hints", Default = true, Callback = function(on)
+    SystemTab:AddToggle({ Text = "Show Hints", Default = true, Callback = function(on)
         Nav.hintsEnabled = on
         if not on and Nav.hideHint then Nav.hideHint() end   -- hide the one that is on screen right now
     end })
 
-    Settings:AddSection("Sound Feedback")
-    Settings:AddToggle({ Text = "Sound Enabled", Default = Dyser:GetSoundEnabled(), Callback = function(on)
+    SystemTab:AddSection("Sound Feedback")
+    SystemTab:AddToggle({ Text = "Sound Enabled", Default = Dyser:GetSoundEnabled(), Callback = function(on)
         Dyser:SetSoundEnabled(on)
     end })
     -- a normal slider: the Callback gets 0..1, which is exactly the volume
-    Settings:AddSlider({ Text = "Volume", Min = 0, Max = 100, Default = 50, Callback = function(a)
+    SystemTab:AddSlider({ Text = "Volume", Min = 0, Max = 100, Default = 50, Callback = function(a)
         Dyser:SetSoundVolume(a)
     end })
     Dyser:SetSoundVolume(0.5)
@@ -1967,6 +1986,8 @@ safe("Trash tab", function()
 
     local function locationOf(pg)
         if pg.Parent and pg.Parent.Name:sub(-9) == "_LeftPane" then return pg.Parent.Name:sub(1, -10) .. " ▸ " .. pg.Name:sub(1, -5) end
+        local info = Nav.subPages and Nav.subPages[pg]
+        if info then return info.tab .. " ▸ " .. info.title end
         if pg.Parent and pg.Parent.Name == "RightPane" then return pg.Name:sub(1, -5) end
     end
 
@@ -2377,7 +2398,11 @@ safe("Movable functions", function()
         end
         for _, e in ipairs(Nav.rightTabBtns) do
             local pg = Nav.rightTabPgs[e.name]
+            if pg and Nav.subHosts and Nav.subHosts[pg] then pg = Nav.subHosts[pg]() end
             if pg and e.name ~= "Info" and e.name ~= "History" then table.insert(list, { button = e.button, page = pg, name = e.name }) end
+        end
+        for pg, info in pairs(Nav.subPages or {}) do
+            table.insert(list, { button = info.button, page = pg, name = info.title })
         end
         return list
     end
@@ -2825,6 +2850,11 @@ safe("Search", function()
                     local top, side = page.Parent.Name:sub(1, -10), page.Name:sub(1, -5)
                     loc = top .. " ▸ " .. side
                     dest = { kind = "side", top = topButton(top), side = sideButton(top, side), topName = top, sideName = side }
+                elseif Nav.subPages and Nav.subPages[page] then
+                    local info = Nav.subPages[page]
+                    loc = info.tab .. " ▸ " .. info.title
+                    dest = { kind = "right", button = rightButton(info.tab), name = info.tab, sub = info }
+                    add({ name = info.title, loc = info.tab, kind = "tab", dest = dest })
                 elseif page.Parent and page.Parent.Name == "RightPane" then
                     local name = page.Name:sub(1, -5)
                     loc = name
@@ -3052,6 +3082,7 @@ safe("Search", function()
                     ok = press(d.button)
                 end
             end
+            if ok and d.sub then d.sub.select() end
             if not ok then
                 AddLog('"' .. e.name .. '" is in ' .. e.loc .. " - open that tab to see it", COLORS.accent)
                 return
