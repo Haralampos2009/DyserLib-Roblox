@@ -283,6 +283,14 @@ screenGui.DescendantAdded:Connect(function(d)   -- things that appear later (lis
 end)
 
 Nav.addTranslations({
+    ["Interface Style"] = "Оформление интерфейса",
+    ["Snow: click it on the menu to shake it off"] = "Снег: нажми на него на меню, чтобы он осыпался",
+    ["Show Menu Snow"] = "Показать снег на меню",
+    ["Hide Menu Snow"] = "Скрыть снег на меню",
+    ["Rainbow Mode"] = "Радужный режим",
+    ["TopBar"] = "Верхняя панель",
+    ["Tab Size"] = "Размер вкладок",
+    ["Element Size"] = "Размер элементов",
     ["Info"] = "Инфо",
     ["Settings"] = "Настройки",
     ["Menu"] = "Меню",
@@ -735,12 +743,12 @@ safe("Settings tab", function()
 
     -- three mini tabs (an older first module has no AddSubTabs: then everything stays on one page)
     local MenuTab, ServerTab, SystemTab = Settings, Settings, Settings
-    local Tab4, Tab5, Tab6   -- spare mini tabs for future settings
+    local ThemesTab, Tab5, Tab6   -- Themes + spare mini tabs for future settings
     if Settings.AddSubTabs then
-        MenuTab, ServerTab, SystemTab, Tab4, Tab5, Tab6 =
-            Settings:AddSubTabs({ "Menu", "Server", "System", "Tab 4", "Tab 5", "Tab 6" })
-        -- add your functions here, for example: Tab4:AddToggle({ Text = "Name", Callback = function(on) end })
-        Tab4:AddSection("Tab 4")
+        MenuTab, ServerTab, SystemTab, ThemesTab, Tab5, Tab6 =
+            Settings:AddSubTabs({ "Menu", "Server", "System", "Themes", "Tab 5", "Tab 6" })
+        -- add your functions here, for example: Tab5:AddToggle({ Text = "Name", Callback = function(on) end })
+        if ThemesTab.AddThemes then ThemesTab:AddThemes() end
         Tab5:AddSection("Tab 5")
         Tab6:AddSection("Tab 6")
     end
