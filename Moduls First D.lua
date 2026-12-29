@@ -2978,7 +2978,11 @@ local function makeSideTabAPI(page, sideName)
         local bar = Instance.new("Frame", RS.pane)
         bar.Name = sideName.."SubTabBar"
         bar.Position = UDim2.fromOffset(5, 54)          -- под строкой поиска (y = 29 занимает второй модуль)
-        bar.Size = UDim2.new(1, -10, 0, 22)
+        -- по 3 кнопки в ряд; чем больше вкладок, тем больше рядов
+        local perRow = 3
+        local barH = math.ceil(#names / perRow) * 26 - 4
+        local top = 54 + barH + 4                       -- отсюда начинаются страницы
+        bar.Size = UDim2.new(1, -10, 0, barH)
         bar.BackgroundTransparency = 1
         bar.ZIndex = 2
         bar.Visible = host.Visible
@@ -2999,8 +3003,8 @@ local function makeSideTabAPI(page, sideName)
 
         for i, name in ipairs(names) do
             local btn = label(bar, "TextButton", {
-                Position = UDim2.new((i-1) / #names, 2, 0, 0),
-                Size = UDim2.new(1 / #names, -4, 1, 0),
+                Position = UDim2.new(((i-1) % perRow) / perRow, 2, 0, math.floor((i-1) / perRow) * 26),
+                Size = UDim2.new(1 / perRow, -4, 0, 22),
                 BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(8,8,9),
                 Text = "", AutoButtonColor = false, Category = "Buttons",
             })
@@ -3020,8 +3024,8 @@ local function makeSideTabAPI(page, sideName)
 
             local sub = Instance.new("ScrollingFrame", RS.pane)
             sub.Name = sideName.."_"..name.."Page"
-            sub.Position = UDim2.fromOffset(0, 80)
-            sub.Size = UDim2.new(1, 0, 1, -80)
+            sub.Position = UDim2.fromOffset(0, top)
+            sub.Size = UDim2.new(1, 0, 1, -top)
             sub.BorderSizePixel = 0
             sub.Visible = false
             Track.WindowBG(sub)
