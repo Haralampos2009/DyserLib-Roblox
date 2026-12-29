@@ -287,6 +287,9 @@ Nav.addTranslations({
     ["Settings"] = "Настройки",
     ["Menu"] = "Меню",
     ["System"] = "Система",
+    ["Tab 4"] = "Вкладка 4",
+    ["Tab 5"] = "Вкладка 5",
+    ["Tab 6"] = "Вкладка 6",
     ["History"] = "История",
     ["Themes"] = "Темы",
     ["Cursor"] = "Курсор",
@@ -732,8 +735,14 @@ safe("Settings tab", function()
 
     -- three mini tabs (an older first module has no AddSubTabs: then everything stays on one page)
     local MenuTab, ServerTab, SystemTab = Settings, Settings, Settings
+    local Tab4, Tab5, Tab6   -- spare mini tabs for future settings
     if Settings.AddSubTabs then
-        MenuTab, ServerTab, SystemTab = Settings:AddSubTabs({ "Menu", "Server", "System" })
+        MenuTab, ServerTab, SystemTab, Tab4, Tab5, Tab6 =
+            Settings:AddSubTabs({ "Menu", "Server", "System", "Tab 4", "Tab 5", "Tab 6" })
+        -- add your functions here, for example: Tab4:AddToggle({ Text = "Name", Callback = function(on) end })
+        Tab4:AddSection("Tab 4")
+        Tab5:AddSection("Tab 5")
+        Tab6:AddSection("Tab 6")
     end
 
     -- ── Menu ──
