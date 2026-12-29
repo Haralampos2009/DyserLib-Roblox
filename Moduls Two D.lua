@@ -3264,15 +3264,18 @@ local function __initDyserCamera()
     end
     local function addControl(name, callback)
         local object, fire = control(name)
+        if callback then object.Activated:Connect(callback) end
         cameraTab:AddButton({Text=name, Callback=function() fire() end})
         return object
     end
     local statusText = "CAMERA SYSTEM READY"
+    local statusDisplay
     local statusLabel = setmetatable({}, {
         __index=function(_, key) if key == "Text" then return statusText end end,
         __newindex=function(_, key, value)
             if key == "Text" then
                 statusText = tostring(value)
+                if statusDisplay then statusDisplay.Text = "STATUS  /  " .. statusText end
                 pcall(function() AddLog(statusText, COLORS.accent) end)
             end
         end
@@ -3648,9 +3651,98 @@ viewButton.Activated:Connect(enterView)
 -- LIST REFRESH
 --============================================================
 
+-- Live inventory rendered inside the existing TAB 5 page (not a second ScreenGui).
+local inventoryPage = cameraTab:GetPage()
+local inventoryFrame = Instance.new("Frame")
+inventoryFrame.Name = "CameraInventory"
+inventoryFrame.BackgroundTransparency = 1
+inventoryFrame.BorderSizePixel = 0
+inventoryFrame.Size = UDim2.new(1, -8, 0, 0)
+inventoryFrame.AutomaticSize = Enum.AutomaticSize.Y
+inventoryFrame.LayoutOrder = 900
+inventoryFrame.Parent = inventoryPage
+local inventoryLayout = Instance.new("UIListLayout")
+inventoryLayout.SortOrder = Enum.SortOrder.LayoutOrder
+inventoryLayout.Padding = UDim.new(0, 4)
+inventoryLayout.Parent = inventoryFrame
+statusDisplay = label(inventoryFrame, "TextLabel", {
+    Size = UDim2.new(1, -4, 0, 23), BackgroundTransparency = 0.12,
+    BackgroundColor3 = COLORS.panel2, Text = "STATUS  /  CAMERA SYSTEM READY",
+    TextSize = RS.n(TSIZES.label), Font = FONTS.bold,
+    TextColor3 = COLORS.accent, TextXAlignment = Enum.TextXAlignment.Left,
+    Category = "Labels",
+})
+corner(statusDisplay, 4)
+statusDisplay.LayoutOrder = 0
+
+local function inventoryButton(parent, caption, selected, callback)
+    local b = label(parent, "TextButton", {
+        Size = UDim2.new(1, -4, 0, 25),
+        BackgroundTransparency = selected and 0.02 or 0.18,
+        BackgroundColor3 = selected and COLORS.accentDk or COLORS.panel,
+        Text = caption, TextSize = RS.n(TSIZES.label),
+        Font = FONTS.semibold or FONTS.bold,
+        TextColor3 = COLORS.white, TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = false, Category = "Buttons",
+    })
+    corner(b, 4)
+    stroke(b, selected and COLORS.accent or COLORS.lineLight, 1, selected and 0.1 or 0.45)
+    b.MouseButton1Click:Connect(function()
+        playsfx("click")
+        callback()
+    end)
+    return b
+end
+
 local function refreshLists()
     local count = totalCameras()
     statusLabel.Text = "ROOMS: " .. #sections .. " | CAMERAS: " .. count
+    for _, child in ipairs(inventoryFrame:GetChildren()) do
+        if child ~= inventoryLayout and child ~= statusDisplay then child:Destroy() end
+    end
+    local order = 1
+    local heading = label(inventoryFrame, "TextLabel", {
+        Size = UDim2.new(1, -4, 0, 22), BackgroundTransparency = 1,
+        Text = "CAMERA INVENTORY  /  " .. count,
+        TextSize = RS.n(TSIZES.label), Font = FONTS.bold,
+        TextColor3 = COLORS.accent, TextXAlignment = Enum.TextXAlignment.Left,
+        Category = "Labels",
+    })
+    heading.LayoutOrder = order; order += 1
+    for si, section in ipairs(sections) do
+        local roomButton = inventoryButton(inventoryFrame,
+            (si == selectedSection and "▾  " or "▸  ") .. section.name .. "  [" .. #section.cameras .. "]",
+            si == selectedSection, function()
+                selectedSection = si
+                selectedCamera = 0
+                refreshLists()
+            end)
+        roomButton.LayoutOrder = order; order += 1
+        if si == selectedSection then
+            if #section.cameras == 0 then
+                local empty = label(inventoryFrame, "TextLabel", {
+                    Size = UDim2.new(1, -12, 0, 22), BackgroundTransparency = 1,
+                    Text = "    No cameras in this room yet",
+                    TextSize = RS.n(TSIZES.small or TSIZES.label),
+                    Font = FONTS.default,
+                    TextColor3 = COLORS.text, TextXAlignment = Enum.TextXAlignment.Left,
+                    Category = "Labels",
+                })
+                empty.LayoutOrder = order; order += 1
+            end
+            for ci, data in ipairs(section.cameras) do
+                local cameraButton = inventoryButton(inventoryFrame,
+                    "      " .. (ci == selectedCamera and "●  " or "○  ") .. data.kind .. " CAMERA  #" .. ci,
+                    ci == selectedCamera, function()
+                        selectedSection = si
+                        selectedCamera = ci
+                        refreshLists()
+                        statusLabel.Text = "SELECTED " .. data.kind .. " CAMERA " .. ci
+                    end)
+                cameraButton.LayoutOrder = order; order += 1
+            end
+        end
+    end
 end
 
 -- Return cameras in a stable order: section 1 camera 1..N, then section 2, etc.
