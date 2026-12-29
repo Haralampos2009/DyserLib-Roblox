@@ -1184,91 +1184,6 @@ local prevCollapsed=false
 prevArrow.MouseButton1Click:Connect(function() playsfx("click"); prevCollapsed=not prevCollapsed; prevArrow.Text=prevCollapsed and ">" or "^"; rightPane.Visible=not prevCollapsed end)
 
 -- ===================== ROW BUILDER =====================
--- ===================== MINI TABS OF SETTINGS =====================
--- Four small tabs at the top of Settings. A section goes to a tab by the words in its name (see "words" below), and
--- every row added after AddSection() goes to the same tab. A section that matches nothing goes to "Other".
-Nav.miniTabs = {
-    { name = "Menu",   words = { "window", "menu", "size", "interface", "appearance", "language", "hint", "key", "control",
-                                 "sound", "audio", "text", "scale" } },
-    { name = "Radar",  words = { "radar", "compass" } },
-    { name = "Panels", words = { "player", "stats", "overlay", "hud" } },
-    { name = "Other",  words = { "server", "rejoin", "console", "reset", "config", "profile", "log" } },
-}
-Nav.miniPages = setmetatable({}, { __mode = "k" })
-
-function Nav.miniCategory(title)
-    local text = tostring(title):lower()
-    -- the order matters: "Player Window" and "Stats Window" are panels, not menu window settings
-    for _, index in ipairs({ 2, 3, 4, 1 }) do
-        for _, word in ipairs(Nav.miniTabs[index].words) do
-            if text:find(word, 1, true) then return index end
-        end
-    end
-    return 4
-end
-
-function Nav.addMiniTabs(page)
-    local data = { selected = 1, current = 1, items = {}, known = setmetatable({}, { __mode = "k" }), buttons = {} }
-    Nav.miniPages[page] = data
-
-    local bar = Instance.new("Frame")
-    bar.Name = "MiniTabs"; bar.LayoutOrder = -1000; bar.Size = UDim2.new(1, 0, 0, RS.f(24))
-    bar.BackgroundTransparency = 1; bar.BorderSizePixel = 0
-    data.known[bar] = true
-
-    function data.select(index)
-        if index ~= data.selected then
-            data.selected = index
-            for _, item in ipairs(data.items) do
-                if item.object.Parent then
-                    if item.tab == index then
-                        if item.hidden then item.object.Visible = item.wasVisible; item.hidden = false end
-                    elseif not item.hidden then
-                        item.wasVisible = item.object.Visible; item.object.Visible = false; item.hidden = true
-                    end
-                end
-            end
-            page.CanvasPosition = Vector2.new(0, 0)
-        end
-        for i, button in ipairs(data.buttons) do
-            button.line.Visible = i == data.selected
-            button.self.BackgroundColor3 = i == data.selected and Color3.fromRGB(24, 24, 27) or Color3.fromRGB(8, 8, 9)
-        end
-    end
-
-    for i, tab in ipairs(Nav.miniTabs) do
-        local button = label(bar, "TextButton", { Position = UDim2.new((i - 1) / 4, 2, 0, 0), Size = UDim2.new(1 / 4, -4, 1, 0),
-            Text = tab.name, TextSize = RS.f(10), Font = FONTS.bold, BackgroundTransparency = 0,
-            BackgroundColor3 = Color3.fromRGB(8, 8, 9), TextColor3 = COLORS.text, TextXAlignment = Enum.TextXAlignment.Center,
-            AutoButtonColor = false, Category = "TopTabs" })
-        corner(button, 3); stroke(button, COLORS.lineLight, 1, .25); bindCursorHover(button)
-        local line = Instance.new("Frame", button)
-        line.AnchorPoint = Vector2.new(0.5, 1); line.Position = UDim2.new(0.5, 0, 1, -1); line.Size = UDim2.new(1, -10, 0, 2)
-        line.BorderSizePixel = 0; Track.BG(line)   -- follows the accent color of the theme
-        data.buttons[i] = { self = button, line = line }
-        button.MouseButton1Click:Connect(function() playsfx("click"); data.select(i) end)
-    end
-    bar.Parent = page
-    data.select(1)
-
-    -- custom frames that a module puts into the page by hand (GetPage) go to the tab of the latest section
-    page.ChildAdded:Connect(function(child)
-        task.defer(function()
-            if child.Parent == page and child:IsA("GuiObject") then Nav.miniRegister(page, child) end
-        end)
-    end)
-end
-
-function Nav.miniRegister(page, object, title)
-    local data = Nav.miniPages[page]
-    if not data or data.known[object] then return end
-    if title then data.current = Nav.miniCategory(title) end
-    data.known[object] = true
-    local item = { object = object, tab = data.current }
-    if item.tab ~= data.selected then item.wasVisible = true; item.hidden = true; object.Visible = false end
-    table.insert(data.items, item)
-end
-
 local function rowLine(p)
     local l=Instance.new("Frame",p); l.AnchorPoint=Vector2.new(0,1); l.Position=UDim2.new(0,0,1,0); l.Size=UDim2.new(1,0,0,1); l.BackgroundColor3=Color3.fromRGB(28,28,30); l.BorderSizePixel=0
 end
@@ -1278,7 +1193,6 @@ local function makeRow(h)
     r.Size=UDim2.new(1,0,0,RS.n(h or 28)); Track.WindowBG(r); r.BackgroundTransparency=.04; r.BorderSizePixel=0; r.Active=true
     table.insert(Elems.row, r)
     rowLine(r)
-    Nav.miniRegister(settingsPage, r)
     if curSection then table.insert(curSection.rows,r) end
     return r
 end
@@ -1292,7 +1206,6 @@ local function addSection(txt,tabName)
     local sec=Instance.new("Frame",settingsPage)
     sec.Size=UDim2.new(1,0,0,RS.n(SIZES.sectionH)); Track.WindowBG(sec); sec.BorderSizePixel=0
     table.insert(Elems.section, sec)
-    Nav.miniRegister(settingsPage, sec, txt or "Section")
     local top=Instance.new("Frame",sec); top.Position=UDim2.fromOffset(0,4); top.Size=UDim2.new(1,0,0,2); top.BorderSizePixel=0; Track.DkBG(top)
     local bot=Instance.new("Frame",sec); bot.AnchorPoint=Vector2.new(0,1); bot.Position=UDim2.new(0,0,1,0); bot.Size=UDim2.new(1,0,0,1); bot.BackgroundColor3=Color3.fromRGB(30,30,32); bot.BorderSizePixel=0
     local l=label(sec,"TextLabel",{Position=UDim2.fromOffset(0,4),Size=UDim2.new(1,-RS.n(28),0,RS.n(21)),Text=txt or "Section",TextSize=RS.n(TSIZES.section), Category="Labels"}); pad(l,3)
@@ -3051,6 +2964,103 @@ local function makeSideTabAPI(page, sideName)
         return self
     end
 
+    -- ===================== МИНИ-ВКЛАДКИ (только для правых вкладок) =====================
+    -- local a, b, c = Tab:AddSubTabs({ "A", "B", "C" })
+    -- Возвращает по одному API на каждую мини-вкладку (AddSection, AddToggle, GetPage и т.д.).
+    local subApis
+    function api:AddSubTabs(names)
+        if subApis then return table.unpack(subApis) end
+        assert(page.Parent == RS.pane, "AddSubTabs: only for tabs created with AddRightTab")
+        assert(type(names) == "table" and #names > 0, "AddSubTabs: names list is empty")
+        subApis = {}
+
+        local host = page   -- исходная страница: её Visible показывает, открыта ли вся вкладка
+        local bar = Instance.new("Frame", RS.pane)
+        bar.Name = sideName.."SubTabBar"
+        bar.Position = UDim2.fromOffset(5, 54)          -- под строкой поиска (y = 29 занимает второй модуль)
+        bar.Size = UDim2.new(1, -10, 0, 22)
+        bar.BackgroundTransparency = 1
+        bar.ZIndex = 2
+        bar.Visible = host.Visible
+
+        local pages, buttons = {}, {}
+        local current = 1
+
+        local function refresh()
+            bar.Visible = host.Visible
+            for i, p in ipairs(pages) do
+                local active = (i == current)
+                p.Visible = host.Visible and active
+                buttons[i].btn.BackgroundColor3 = active and Color3.fromRGB(24,24,27) or Color3.fromRGB(8,8,9)
+                buttons[i].line.Visible = active
+                buttons[i].text.TextColor3 = active and COLORS.white or COLORS.text
+            end
+        end
+
+        for i, name in ipairs(names) do
+            local btn = label(bar, "TextButton", {
+                Position = UDim2.new((i-1) / #names, 2, 0, 0),
+                Size = UDim2.new(1 / #names, -4, 1, 0),
+                BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(8,8,9),
+                Text = "", AutoButtonColor = false, Category = "Buttons",
+            })
+            corner(btn, 3); stroke(btn, COLORS.lineLight, 1, .25); bindCursorHover(btn)
+            local text = label(btn, "TextLabel", {
+                Size = UDim2.new(1,0,1,0), Text = name, TextSize = TSIZES.tab, Font = FONTS.bold,
+                TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd,
+                Category = "TopTabs",
+            })
+            local line = Instance.new("Frame", btn)     -- полоска под активной вкладкой
+            line.AnchorPoint = Vector2.new(.5, 1)
+            line.Position = UDim2.new(.5, 0, 1, 0)
+            line.Size = UDim2.new(1, -8, 0, 2)
+            line.BorderSizePixel = 0
+            Track.BG(line)                              -- меняет цвет вместе с акцентом
+            buttons[i] = { btn = btn, text = text, line = line }
+
+            local sub = Instance.new("ScrollingFrame", RS.pane)
+            sub.Name = sideName.."_"..name.."Page"
+            sub.Position = UDim2.fromOffset(0, 80)
+            sub.Size = UDim2.new(1, 0, 1, -80)
+            sub.BorderSizePixel = 0
+            sub.Visible = false
+            Track.WindowBG(sub)
+            sub.ScrollBarThickness = 3; Track.Scrollbar(sub)
+            sub.CanvasSize = UDim2.fromOffset(0,0); sub.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            pad(sub, 8, 8, 8)
+            local ll = Instance.new("UIListLayout", sub)
+            ll.SortOrder = Enum.SortOrder.LayoutOrder; ll.Padding = UDim.new(0, RS.f(4))
+            pages[i] = sub
+
+            btn.MouseButton1Click:Connect(function()
+                playsfx("click"); current = i; refresh()
+            end)
+
+            -- по этой записи поиск и корзина второго модуля узнают, чья это страница, и открывают её
+            Nav.subPages = Nav.subPages or {}
+            Nav.subPages[sub] = { tab = sideName, title = name, button = btn,
+                select = function() current = i; refresh() end }
+
+            local subApi = makeSideTabAPI(sub, name)
+            subApi.AddSubTabs = nil
+            subApis[i] = subApi
+        end
+
+        -- всё, что уже было на странице, переносим в первую мини-вкладку
+        for _, child in ipairs(host:GetChildren()) do
+            if child:IsA("GuiObject") then child.Parent = pages[1] end
+        end
+        host.Size = UDim2.fromOffset(0, 0)   -- сама старая страница больше не видна
+        page = pages[1]                      -- Tab:AddToggle(...) и т.п. теперь пишут в первую мини-вкладку
+
+        Nav.subHosts = Nav.subHosts or {}
+        Nav.subHosts[host] = function() return pages[current] end   -- открытая сейчас мини-вкладка
+
+        host:GetPropertyChangedSignal("Visible"):Connect(refresh)
+        refresh()
+        return table.unpack(subApis)
+    end
+
     -- доступ к самому ScrollingFrame если нужен для кастомного кода
     function api:GetPage() return page end
 
@@ -3086,7 +3096,6 @@ end
 function WindowAPI:AddRightTab(name, opts)
     opts = opts or {}
     local page = Nav.createRightTab(name, opts.Order, opts.Select)
-    if name == "Settings" then Nav.addMiniTabs(page) end
     local api = makeSideTabAPI(page, name)
     function api:GetName() return name end
     return api
