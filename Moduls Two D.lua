@@ -749,8 +749,6 @@ safe("Settings tab", function()
             Settings:AddSubTabs({ "Menu", "Server", "System", "Themes", "Tab 5", "Tab 6" })
         -- add your functions here, for example: Tab5:AddToggle({ Text = "Name", Callback = function(on) end })
         if ThemesTab.AddThemes then ThemesTab:AddThemes() end
-        Tab5:AddSection("Camera System")
-        Nav.cameraTab = Tab5
         Tab6:AddSection("Tab 6")
     end
 
@@ -820,6 +818,1166 @@ safe("Settings tab", function()
         Dyser:SetSoundVolume(a)
     end })
     Dyser:SetSoundVolume(0.5)
+
+local function __initDyserCameraTab(cameraTab)
+--============================================================
+-- DYSERREALM CAMERA SYSTEM
+-- PRO CAMERA: place on a surface by clicking
+-- NORMAL CAMERA: spawn in front of your character
+-- Multiple cameras + room sections in one menu
+-- LocalScript: StarterPlayer > StarterPlayerScripts
+--============================================================
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+
+local player = Players.LocalPlayer
+
+--============================================================
+-- CONFIG
+--============================================================
+
+local MAX_DISTANCE = 35
+local NORMAL_DISTANCE = 5
+local NORMAL_HEIGHT = 2
+local MAX_HORIZONTAL_ANGLE = 60
+local MAX_VERTICAL_ANGLE = 70
+local SENSITIVITY = 0.25
+
+--============================================================
+-- DATA
+--============================================================
+
+local sections = {}
+local selectedSection = 1
+local selectedCamera = 0
+local sectionSerial = 0
+local fullyDeleted = false
+
+local viewingCamera = false
+local placingProCamera = false
+local rotating = false
+local modelDragging = false
+local MODEL_ROTATION_SENSITIVITY = 0.35
+
+-- Custom camera navigation keys (changeable in Settings)
+local PREVIOUS_CAMERA_KEY = Enum.KeyCode.Q
+local NEXT_CAMERA_KEY = Enum.KeyCode.E
+
+local savedCameraType
+local savedCameraSubject
+local savedCameraFov
+local savedListenerType
+local savedListenerObject
+local savedDefaultListenerLocation
+local savedAudioListener
+local savedAudioListenerParent
+local savedMouseBehavior
+local savedMouseIconEnabled
+local savedTransparency = {}
+
+local camera = workspace.CurrentCamera
+
+local function getCharacter()
+    return player.Character
+end
+
+local function getRoot()
+    local character = getCharacter()
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+local function activeSection()
+    return sections[selectedSection]
+end
+
+local function activeCamera()
+    local section = activeSection()
+    if not section or selectedCamera < 1 then return nil end
+    return section.cameras[selectedCamera]
+end
+
+local function totalCameras()
+    local count = 0
+    for _, section in ipairs(sections) do
+        count += #section.cameras
+    end
+    return count
+end
+
+--============================================================
+-- MODEL HELPERS
+--============================================================
+
+local function makePart(parent, name, size, cf, color, material, shape)
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Size = size
+    part.CFrame = cf
+    part.Color = color
+    part.Material = material or Enum.Material.Metal
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.TopSurface = Enum.SurfaceType.Smooth
+    part.BottomSurface = Enum.SurfaceType.Smooth
+    if shape then part.Shape = shape end
+    part.Parent = parent
+    return part
+end
+
+local function addCylinder(parent, name, diameter, depth, cf, color, material)
+    return makePart(
+        parent, name, Vector3.new(depth, diameter, diameter),
+        cf * CFrame.Angles(0, 0, math.rad(90)),
+        color, material, Enum.PartType.Cylinder
+    )
+end
+
+-- PRO camera: realistic wall/floor mounted model
+local function createProCameraModel(hitPosition, normal, target)
+    local model = Instance.new("Model")
+    model.Name = "DyserrealmProSecurityCamera"
+
+    local isWall = math.abs(normal.Y) < 0.65
+    local cf
+
+    if isWall then
+        cf = CFrame.lookAt(
+            hitPosition + normal * 0.99,
+            hitPosition + normal * 1.99,
+            Vector3.yAxis
+        )
+    else
+        local position = hitPosition + normal * 1.15
+        cf = CFrame.lookAt(position, target, normal)
+    end
+
+    model.Parent = workspace
+
+    local dark = Color3.fromRGB(17, 22, 32)
+    local metal = Color3.fromRGB(43, 52, 68)
+    local blue = Color3.fromRGB(0, 155, 255)
+
+    local body = makePart(
+        model, "MainHousing", Vector3.new(2.15, 1.35, 1.65),
+        cf, dark, Enum.Material.Metal
+    )
+    model.PrimaryPart = body
+
+    makePart(model, "UpperArmor", Vector3.new(1.75, 0.08, 1.2),
+        cf * CFrame.new(0, 0.72, 0), metal)
+    makePart(model, "LowerArmor", Vector3.new(1.7, 0.07, 1.15),
+        cf * CFrame.new(0, -0.7, 0), Color3.fromRGB(25, 31, 43))
+
+    makePart(model, "LensHousing", Vector3.new(1.05, 1.05, 0.5),
+        cf * CFrame.new(0, 0, -1.02), Color3.fromRGB(8, 12, 20))
+
+    addCylinder(model, "OuterLensRing", 0.94, 0.2,
+        cf * CFrame.new(0, 0, -1.34),
+        Color3.fromRGB(65, 75, 95), Enum.Material.Metal)
+    addCylinder(model, "InnerLensRing", 0.76, 0.12,
+        cf * CFrame.new(0, 0, -1.47),
+        Color3.fromRGB(8, 18, 30), Enum.Material.Metal)
+
+    local glass = addCylinder(model, "OpticalGlass", 0.65, 0.08,
+        cf * CFrame.new(0, 0, -1.56),
+        Color3.fromRGB(5, 75, 125), Enum.Material.Glass)
+    glass.Transparency = 0.15
+    glass.Reflectance = 0.2
+
+    local optic = addCylinder(model, "InnerOptic", 0.29, 0.025,
+        cf * CFrame.new(0, 0, -1.61),
+        Color3.fromRGB(0, 175, 255), Enum.Material.Neon)
+    optic.Transparency = 0.2
+
+    local lensLight = Instance.new("PointLight")
+    lensLight.Color = blue
+    lensLight.Brightness = 0.65
+    lensLight.Range = 4
+    lensLight.Parent = optic
+
+    for _, side in ipairs({-1, 1}) do
+        makePart(model, "SideArmor", Vector3.new(0.09, 0.95, 1.1),
+            cf * CFrame.new(side * 1.08, 0, 0), metal)
+        makePart(model, "SideBlueStrip", Vector3.new(0.035, 0.55, 0.045),
+            cf * CFrame.new(side * 1.13, 0, -0.1),
+            blue, Enum.Material.Neon)
+    end
+
+    for i = 1, 5 do
+        makePart(model, "CoolingVent", Vector3.new(0.19, 0.025, 0.045),
+            cf * CFrame.new(-0.4 + (i - 1) * 0.2, 0.69, 0.25),
+            Color3.fromRGB(5, 8, 14), Enum.Material.SmoothPlastic)
+    end
+
+    for i = 1, 3 do
+        makePart(model, "ControlButton", Vector3.new(0.11, 0.055, 0.11),
+            cf * CFrame.new(0.55 + (i - 1) * 0.18, 0.74, 0.3),
+            i == 1 and blue or metal,
+            i == 1 and Enum.Material.Neon or Enum.Material.Metal)
+    end
+
+    local status = makePart(model, "RecordingIndicator",
+        Vector3.new(0.13, 0.13, 0.06),
+        cf * CFrame.new(0.75, 0.42, -0.85),
+        Color3.fromRGB(0, 255, 120), Enum.Material.Neon)
+
+    local statusLight = Instance.new("PointLight")
+    statusLight.Color = status.Color
+    statusLight.Brightness = 0.7
+    statusLight.Range = 4
+    statusLight.Parent = status
+
+    if isWall then
+        makePart(model, "WallMountPlate", Vector3.new(1.5, 1.05, 0.12),
+            cf * CFrame.new(0, 0, 0.88), Color3.fromRGB(35, 42, 55))
+        makePart(model, "WallBracketArm", Vector3.new(0.32, 0.3, 0.5),
+            cf * CFrame.new(0, -0.45, 0.93), metal)
+
+        for _, x in ipairs({-0.58, 0.58}) do
+            for _, y in ipairs({-0.38, 0.38}) do
+                addCylinder(model, "MountingScrew", 0.09, 0.025,
+                    cf * CFrame.new(x, y, 0.955),
+                    Color3.fromRGB(130, 140, 155), Enum.Material.Metal)
+            end
+        end
+
+        makePart(model, "BracketBlueDetail", Vector3.new(0.85, 0.045, 0.04),
+            cf * CFrame.new(0, 0.43, 0.95), blue, Enum.Material.Neon)
+    else
+        makePart(model, "TripodMount", Vector3.new(0.65, 0.2, 0.65),
+            cf * CFrame.new(0, -0.8, 0), metal)
+        makePart(model, "TripodColumn", Vector3.new(0.2, 1.35, 0.2),
+            cf * CFrame.new(0, -1.55, 0), Color3.fromRGB(65, 75, 90))
+
+        for i = 0, 2 do
+            local angle = math.rad(i * 120)
+            local x = math.cos(angle) * 0.75
+            local z = math.sin(angle) * 0.75
+            local legPosition = cf.Position
+                + cf.UpVector * -2.05
+                + cf.RightVector * x
+                + cf.LookVector * z
+
+            makePart(model, "TripodLeg", Vector3.new(0.14, 2.1, 0.14),
+                CFrame.lookAt(
+                    legPosition,
+                    legPosition + cf.UpVector * -1
+                        + cf.RightVector * x * 0.4
+                        + cf.LookVector * z * 0.4
+                ), Color3.fromRGB(42, 50, 64))
+
+            makePart(model, "RubberFoot", Vector3.new(0.2, 0.12, 0.2),
+                CFrame.new(legPosition + cf.UpVector * -1.03),
+                Color3.fromRGB(12, 14, 18), Enum.Material.Rubber)
+        end
+    end
+
+    return model, cf
+end
+
+-- NORMAL camera: a smaller camera spawned in front of the player
+local function createNormalCameraModel()
+    local root = getRoot()
+    if not root then return nil, nil end
+
+    local position = root.Position
+        + root.CFrame.LookVector * NORMAL_DISTANCE
+        + Vector3.new(0, NORMAL_HEIGHT, 0)
+
+    local cf = CFrame.lookAt(position, position + root.CFrame.LookVector)
+
+    local model = Instance.new("Model")
+    model.Name = "DyserrealmNormalCamera"
+    model.Parent = workspace
+
+    local body = makePart(model, "CameraBody",
+        Vector3.new(0.9, 0.65, 0.8), cf,
+        Color3.fromRGB(25, 30, 42), Enum.Material.Metal)
+    model.PrimaryPart = body
+
+    makePart(model, "CameraTop", Vector3.new(0.72, 0.07, 0.62),
+        cf * CFrame.new(0, 0.36, 0), Color3.fromRGB(55, 65, 82))
+
+    addCylinder(model, "LensRing", 0.42, 0.14,
+        cf * CFrame.new(0, 0, -0.46),
+        Color3.fromRGB(70, 85, 105), Enum.Material.Metal)
+
+    local lens = addCylinder(model, "Lens", 0.3, 0.06,
+        cf * CFrame.new(0, 0, -0.55),
+        Color3.fromRGB(0, 160, 255), Enum.Material.Glass)
+    lens.Transparency = 0.12
+
+    local glow = Instance.new("PointLight")
+    glow.Color = Color3.fromRGB(0, 170, 255)
+    glow.Brightness = 0.8
+    glow.Range = 3
+    glow.Parent = lens
+
+    local stand = makePart(model, "Stand", Vector3.new(0.25, 0.28, 0.25),
+        cf * CFrame.new(0, -0.45, 0.08),
+        Color3.fromRGB(50, 60, 75), Enum.Material.Metal)
+
+    return model, cf
+end
+
+--============================================================
+-- DYSER MENU INTEGRATION
+-- All functional controls use the existing TAB API so they inherit the
+-- same sections, buttons, sliders, dropdowns, inputs and keybind styling.
+-- Only the live room/camera inventory is custom, and it lives inside TAB 5.
+--============================================================
+
+local page = cameraTab:GetPage()
+local placementMode = "PRO"
+local pendingRoomName = "Main Room"
+local keepCharacterVisible = true
+local ZOOM_STEP = 5
+local addSection, deleteSelectedCamera, enterView, exitView, toggleProPlacement
+local createNormalCamera, deleteEverything, cycleCamera, forceCharacterVisible, restoreCharacterVisibility
+local statusLabel
+
+cameraTab:AddSection("Camera Management")
+cameraTab:AddInput({ Text = "Room name", Default = "Main Room", Callback = function(value)
+    pendingRoomName = tostring(value or "")
+end })
+cameraTab:AddButton({ Text = "Create Room", Callback = function()
+    if addSection then addSection(pendingRoomName) end
+end })
+cameraTab:AddDropdown({ Text = "Camera Placement", Default = 1,
+    Options = { "PRO — mount on clicked surface", "NORMAL — place in front" },
+    Callback = function(index)
+        placementMode = index == 2 and "NORMAL" or "PRO"
+        if statusLabel then statusLabel.Text = "PLACEMENT MODE: " .. placementMode end
+    end })
+cameraTab:AddButton({ Text = "Create Camera", Callback = function()
+    if placementMode == "PRO" then
+        if toggleProPlacement then toggleProPlacement() end
+    elseif createNormalCamera then
+        createNormalCamera()
+    end
+end })
+cameraTab:AddButton({ Text = "View Selected Camera", Callback = function()
+    if enterView then enterView() end
+end })
+cameraTab:AddButton({ Text = "Exit Camera View", Callback = function()
+    if viewingCamera then exitView() else statusLabel.Text = "NOT CURRENTLY VIEWING A CAMERA" end
+end })
+cameraTab:AddButton({ Text = "Delete Selected Camera", Callback = function()
+    if deleteSelectedCamera then deleteSelectedCamera() end
+end })
+cameraTab:AddButton({ Text = "Delete All Cameras", Callback = function()
+    if deleteEverything then deleteEverything() end
+end })
+cameraTab:AddButton({ Text = "Previous Camera", Callback = function()
+    if cycleCamera then cycleCamera(-1) end
+end })
+cameraTab:AddButton({ Text = "Next Camera", Callback = function()
+    if cycleCamera then cycleCamera(1) end
+end })
+
+cameraTab:AddSection("Camera Controls")
+cameraTab:AddSlider({ Text = "Horizontal Rotation Limit", Min = 15, Max = 150, Default = 60, Callback = function(alpha)
+    MAX_HORIZONTAL_ANGLE = 15 + math.clamp(tonumber(alpha) or 0.333, 0, 1) * 135
+    for _, section in ipairs(sections) do
+        for _, data in ipairs(section.cameras) do
+            data.yaw = math.clamp(data.yaw, -math.rad(MAX_HORIZONTAL_ANGLE), math.rad(MAX_HORIZONTAL_ANGLE))
+        end
+    end
+end })
+cameraTab:AddSlider({ Text = "Mouse Sensitivity", Min = 0.05, Max = 1, Default = 0.25, Callback = function(alpha)
+    SENSITIVITY = 0.05 + math.clamp(tonumber(alpha) or 0.211, 0, 1) * 0.95
+end })
+cameraTab:AddSlider({ Text = "Zoom Step", Min = 1, Max = 10, Default = 5, Callback = function(alpha)
+    ZOOM_STEP = 1 + math.floor(math.clamp(tonumber(alpha) or 0.444, 0, 1) * 9 + 0.5)
+end })
+cameraTab:AddToggle({ Text = "Keep Character Visible While Viewing", Default = true, Callback = function(on)
+    keepCharacterVisible = on == true
+    if viewingCamera then
+        if keepCharacterVisible then forceCharacterVisible() else restoreCharacterVisibility() end
+    end
+end })
+cameraTab:AddRebind({ Text = "Previous Camera Key", Default = Enum.KeyCode.Q, Callback = function(keyCode)
+    if keyCode and keyCode ~= Enum.KeyCode.Unknown then
+        PREVIOUS_CAMERA_KEY = keyCode
+        if NEXT_CAMERA_KEY == PREVIOUS_CAMERA_KEY then NEXT_CAMERA_KEY = Enum.KeyCode.E end
+    end
+end })
+cameraTab:AddRebind({ Text = "Next Camera Key", Default = Enum.KeyCode.E, Callback = function(keyCode)
+    if keyCode and keyCode ~= Enum.KeyCode.Unknown then
+        NEXT_CAMERA_KEY = keyCode
+        if PREVIOUS_CAMERA_KEY == NEXT_CAMERA_KEY then PREVIOUS_CAMERA_KEY = Enum.KeyCode.Q end
+    end
+end })
+
+statusLabel = label(page, "TextLabel", {
+    Name = "CameraStatus", Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 9998,
+    BackgroundColor3 = Color3.fromRGB(9, 12, 16), BackgroundTransparency = 0.05,
+    Text = "CAMERAS: 0  |  ROOMS: 0", TextColor3 = COLORS.accent,
+    TextSize = 11, Font = FONTS.bold, TextXAlignment = Enum.TextXAlignment.Left,
+    Category = "Labels"
+})
+corner(statusLabel, 5); stroke(statusLabel, COLORS.line, 1, 0.2)
+
+local inventory = Instance.new("Frame")
+inventory.Name = "CameraInventory"
+inventory.Size = UDim2.new(1, 0, 0, 226)
+inventory.LayoutOrder = 9999
+inventory.BackgroundTransparency = 1
+inventory.Parent = page
+local inventoryLayout = Instance.new("UIListLayout")
+inventoryLayout.SortOrder = Enum.SortOrder.LayoutOrder
+inventoryLayout.Padding = UDim.new(0, 5)
+inventoryLayout.Parent = inventory
+
+local function inventoryHeader(text)
+    return label(inventory, "TextLabel", {
+        Size = UDim2.new(1, 0, 0, 17), BackgroundTransparency = 1,
+        Text = text, TextColor3 = COLORS.muted, TextSize = 10,
+        Font = FONTS.bold, TextXAlignment = Enum.TextXAlignment.Left,
+        Category = "Labels"
+    })
+end
+inventoryHeader("ROOMS — SELECT A ROOM")
+local sectionList = Instance.new("ScrollingFrame")
+sectionList.Name = "RoomInventory"
+sectionList.Size = UDim2.new(1, 0, 0, 72)
+sectionList.BackgroundColor3 = Color3.fromRGB(8, 10, 13)
+sectionList.BackgroundTransparency = 0.12
+sectionList.BorderSizePixel = 0
+sectionList.ScrollBarThickness = 3
+sectionList.ScrollBarImageColor3 = COLORS.accent
+sectionList.CanvasSize = UDim2.new()
+sectionList.Parent = inventory
+corner(sectionList, 5); stroke(sectionList, COLORS.line, 1, 0.35)
+local sectionLayout = Instance.new("UIListLayout")
+sectionLayout.Padding = UDim.new(0, 3)
+sectionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sectionLayout.Parent = sectionList
+local sectionPadding = Instance.new("UIPadding")
+sectionPadding.PaddingTop = UDim.new(0, 4); sectionPadding.PaddingBottom = UDim.new(0, 4)
+sectionPadding.PaddingLeft = UDim.new(0, 4); sectionPadding.PaddingRight = UDim.new(0, 4)
+sectionPadding.Parent = sectionList
+
+inventoryHeader("CAMERAS IN SELECTED ROOM — CLICK TO SELECT")
+local cameraList = Instance.new("ScrollingFrame")
+cameraList.Name = "CameraInventoryList"
+cameraList.Size = UDim2.new(1, 0, 0, 92)
+cameraList.BackgroundColor3 = Color3.fromRGB(8, 10, 13)
+cameraList.BackgroundTransparency = 0.12
+cameraList.BorderSizePixel = 0
+cameraList.ScrollBarThickness = 3
+cameraList.ScrollBarImageColor3 = COLORS.accent
+cameraList.CanvasSize = UDim2.new()
+cameraList.Parent = inventory
+corner(cameraList, 5); stroke(cameraList, COLORS.line, 1, 0.35)
+local cameraLayout = Instance.new("UIListLayout")
+cameraLayout.Padding = UDim.new(0, 3)
+cameraLayout.SortOrder = Enum.SortOrder.LayoutOrder
+cameraLayout.Parent = cameraList
+local cameraPadding = Instance.new("UIPadding")
+cameraPadding.PaddingTop = UDim.new(0, 4); cameraPadding.PaddingBottom = UDim.new(0, 4)
+cameraPadding.PaddingLeft = UDim.new(0, 4); cameraPadding.PaddingRight = UDim.new(0, 4)
+cameraPadding.Parent = cameraList
+
+local function makeInventoryButton(parent, text, selected, order)
+    local item = label(parent, "TextButton", {
+        Size = UDim2.new(1, -2, 0, 25), LayoutOrder = order,
+        BackgroundColor3 = selected and COLORS.accent or Color3.fromRGB(18, 21, 26),
+        BackgroundTransparency = selected and 0.68 or 0.08,
+        BorderSizePixel = 0, Text = text,
+        TextColor3 = selected and COLORS.white or COLORS.text,
+        TextSize = 11, Font = FONTS.bold, TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = false, Category = "Buttons"
+    })
+    corner(item, 4); stroke(item, selected and COLORS.accent or COLORS.line, 1, selected and 0.12 or 0.55)
+    bindCursorHover(item)
+    return item
+end
+
+local function clearInventoryList(list)
+    for _, child in ipairs(list:GetChildren()) do
+        if child:IsA("GuiObject") and child ~= sectionLayout and child ~= sectionPadding
+            and child ~= cameraLayout and child ~= cameraPadding then
+            child:Destroy()
+        end
+    end
+end
+
+--============================================================
+-- CHARACTER VISIBILITY
+--============================================================
+
+forceCharacterVisible = function()
+    local character = getCharacter()
+    if not character then return end
+
+    for _, object in ipairs(character:GetDescendants()) do
+        if object:IsA("BasePart") then
+            if savedTransparency[object] == nil then
+                savedTransparency[object] = object.LocalTransparencyModifier
+            end
+            object.LocalTransparencyModifier = 0
+        end
+    end
+end
+
+restoreCharacterVisibility = function()
+    for part, value in pairs(savedTransparency) do
+        if part and part.Parent then
+            part.LocalTransparencyModifier = value
+        end
+    end
+    table.clear(savedTransparency)
+end
+
+--============================================================
+-- AUDIO LISTENER HELPERS
+--============================================================
+
+local function findAudioListener()
+    -- Prefer the existing character listener: it is the one that otherwise
+    -- keeps hearing from the player's body instead of the remote camera.
+    local character = getCharacter()
+    if character then
+        for _, object in ipairs(character:GetDescendants()) do
+            if object:IsA("AudioListener") then
+                return object
+            end
+        end
+    end
+
+    local currentCamera = workspace.CurrentCamera
+    if currentCamera then
+        for _, object in ipairs(currentCamera:GetDescendants()) do
+            if object:IsA("AudioListener") then
+                return object
+            end
+        end
+    end
+
+    return nil
+end
+
+local function moveAdvancedAudioListenerToCamera()
+    local currentCamera = workspace.CurrentCamera
+    if not currentCamera then return end
+
+    -- The advanced audio listener may have been created at spawn under
+    -- the character. Changing DefaultListenerLocation alone does not
+    -- reliably move an already-created listener, so move that instance.
+    local listener = findAudioListener()
+    if listener and listener.Parent ~= currentCamera then
+        if not savedAudioListener then
+            savedAudioListener = listener
+            savedAudioListenerParent = listener.Parent
+        end
+        listener.Parent = currentCamera
+    end
+end
+
+local function restoreAdvancedAudioListener()
+    if savedAudioListener and savedAudioListener.Parent then
+        local originalParent = savedAudioListenerParent
+        if originalParent and originalParent.Parent then
+            pcall(function()
+                savedAudioListener.Parent = originalParent
+            end)
+        end
+    end
+    savedAudioListener = nil
+    savedAudioListenerParent = nil
+end
+
+--============================================================
+-- VIEW CONTROL
+--============================================================
+
+exitView = function()
+    if not viewingCamera then return end
+
+    viewingCamera = false
+    rotating = false
+
+    camera = workspace.CurrentCamera
+    if camera then
+        camera.CameraType = savedCameraType or Enum.CameraType.Custom
+        local character = getCharacter()
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        camera.CameraSubject = humanoid or savedCameraSubject
+        camera.FieldOfView = savedCameraFov or 70
+    end
+
+    -- Restore the listener that was active before entering the security camera.
+    if savedListenerType then
+        pcall(function()
+            SoundService:SetListener(savedListenerType, savedListenerObject)
+        end)
+        savedListenerType = nil
+        savedListenerObject = nil
+    end
+
+    -- Restore the advanced AudioListener to the character/camera parent it had before viewing.
+    restoreAdvancedAudioListener()
+    if savedDefaultListenerLocation ~= nil then
+        pcall(function()
+            SoundService.DefaultListenerLocation = savedDefaultListenerLocation
+        end)
+        savedDefaultListenerLocation = nil
+    end
+
+    UIS.MouseBehavior = Enum.MouseBehavior.Default
+    UIS.MouseIconEnabled = true
+    restoreCharacterVisibility()
+    statusLabel.Text = "STATUS: READY"
+end
+
+enterView = function()
+    local data = activeCamera()
+    if not data or not data.model or not data.model.Parent then
+        statusLabel.Text = "STATUS: SELECT A CAMERA"
+        return
+    end
+
+    if viewingCamera then
+        exitView()
+        return
+    end
+
+    camera = workspace.CurrentCamera
+    if not camera then return end
+
+    savedCameraType = camera.CameraType
+    savedCameraSubject = camera.CameraSubject
+    savedCameraFov = camera.FieldOfView
+    data.zoomFov = data.zoomFov or savedCameraFov or 70
+    camera.FieldOfView = data.zoomFov
+
+    -- Move the 3D audio listening point to the active camera.
+    -- This affects positional Sound objects in the world (environmental audio).
+    local listenerOK, listenerType, listenerObject = pcall(function()
+        return SoundService:GetListener()
+    end)
+    if listenerOK then
+        savedListenerType = listenerType
+        savedListenerObject = listenerObject
+    end
+    pcall(function()
+        SoundService:SetListener(Enum.ListenerType.Camera, nil)
+    end)
+
+    -- Advanced Audio API: ask Roblox to use the camera, then explicitly
+    -- re-parent an already-created AudioListener if it was created on the character.
+    pcall(function()
+        savedDefaultListenerLocation = SoundService.DefaultListenerLocation
+        SoundService.DefaultListenerLocation = Enum.ListenerLocation.Camera
+    end)
+    task.spawn(function()
+        -- Allow Roblox a moment to create/move its default listener.
+        for _ = 1, 10 do
+            if not viewingCamera then return end
+            moveAdvancedAudioListenerToCamera()
+            if savedAudioListener or (workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChildWhichIsA("AudioListener", true)) then
+                return
+            end
+            task.wait(0.1)
+        end
+    end)
+
+    savedMouseBehavior = UIS.MouseBehavior
+    savedMouseIconEnabled = UIS.MouseIconEnabled
+
+    viewingCamera = true
+    -- Keep the pointer free while viewing. Camera rotation is handled from
+    -- mouse movement deltas, so locking the cursor is not necessary.
+    UIS.MouseBehavior = Enum.MouseBehavior.Default
+    UIS.MouseIconEnabled = true
+    camera.CameraType = Enum.CameraType.Scriptable
+    if keepCharacterVisible then forceCharacterVisible() end
+    statusLabel.Text = "VIEWING " .. data.kind .. " CAMERA"
+end
+
+-- Camera model drag rotation and per-camera optical zoom.
+gconnect(UIS.InputChanged, function(input)
+    if modelDragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local data = activeCamera()
+        if not data or not data.model or not data.model.Parent then
+            modelDragging = false
+            return
+        end
+        local yaw = math.rad(-input.Delta.X * MODEL_ROTATION_SENSITIVITY)
+        local pitch = math.rad(-input.Delta.Y * MODEL_ROTATION_SENSITIVITY)
+        local rotation = CFrame.Angles(pitch, yaw, 0)
+        data.model:PivotTo(data.model:GetPivot() * rotation)
+        data.baseCFrame = data.baseCFrame * rotation
+        return
+    end
+
+    if fullyDeleted or not viewingCamera or input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+    local data = activeCamera()
+    local currentCamera = workspace.CurrentCamera
+    if not data or not currentCamera then return end
+    local wheel = input.Position.Z
+    if wheel == 0 then return end
+    local currentFov = data.zoomFov or currentCamera.FieldOfView or savedCameraFov or 70
+    data.zoomFov = math.clamp(currentFov - wheel * ZOOM_STEP, 15, 90)
+    currentCamera.FieldOfView = data.zoomFov
+end)
+
+--============================================================
+-- LIVE ROOM / CAMERA INVENTORY
+--============================================================
+
+local function refreshLists()
+    clearInventoryList(sectionList)
+    clearInventoryList(cameraList)
+
+    for index, section in ipairs(sections) do
+        local item = makeInventoryButton(sectionList,
+            string.format("%s    [%d camera%s]", section.name, #section.cameras, #section.cameras == 1 and "" or "s"),
+            index == selectedSection, index)
+        item.Activated:Connect(function()
+            if viewingCamera then exitView() end
+            selectedSection = index
+            selectedCamera = #section.cameras > 0 and 1 or 0
+            refreshLists()
+            statusLabel.Text = "ROOM SELECTED: " .. section.name
+        end)
+    end
+
+    local section = activeSection()
+    if section then
+        for index, data in ipairs(section.cameras) do
+            local typeLabel = data.kind == "PRO" and "PRO / SURFACE" or "NORMAL / STAND"
+            local item = makeInventoryButton(cameraList,
+                string.format("CAM %02d   ·   %s", index, typeLabel), index == selectedCamera, index)
+            item.Activated:Connect(function()
+                if viewingCamera then exitView() end
+                selectedCamera = index
+                refreshLists()
+                statusLabel.Text = "SELECTED " .. typeLabel .. " CAMERA " .. index
+            end)
+        end
+    end
+
+    sectionList.CanvasSize = UDim2.fromOffset(0, sectionLayout.AbsoluteContentSize.Y + 10)
+    cameraList.CanvasSize = UDim2.fromOffset(0, cameraLayout.AbsoluteContentSize.Y + 10)
+    statusLabel.Text = string.format("ROOMS: %d    |    CAMERAS: %d", #sections, totalCameras())
+end
+
+cycleCamera = function(direction)
+    local entries = {}
+    for sectionIndex, section in ipairs(sections) do
+        for cameraIndex, data in ipairs(section.cameras) do
+            if data.model and data.model.Parent then
+                entries[#entries + 1] = { sectionIndex = sectionIndex, cameraIndex = cameraIndex, data = data }
+            end
+        end
+    end
+    if #entries == 0 then
+        statusLabel.Text = "NO CAMERAS AVAILABLE"
+        return
+    end
+
+    local current = 0
+    for index, entry in ipairs(entries) do
+        if entry.sectionIndex == selectedSection and entry.cameraIndex == selectedCamera then
+            current = index
+            break
+        end
+    end
+    local nextIndex = current == 0
+        and (direction > 0 and 1 or #entries)
+        or (((current - 1 + direction) % #entries) + 1)
+    local chosen = entries[nextIndex]
+    selectedSection = chosen.sectionIndex
+    selectedCamera = chosen.cameraIndex
+    refreshLists()
+
+    if viewingCamera then
+        camera = workspace.CurrentCamera
+        if camera then
+            chosen.data.zoomFov = chosen.data.zoomFov or savedCameraFov or 70
+            camera.FieldOfView = chosen.data.zoomFov
+        end
+        rotating = false
+        UIS.MouseBehavior = Enum.MouseBehavior.Default
+        UIS.MouseIconEnabled = true
+        statusLabel.Text = "SWITCHED TO " .. chosen.data.kind .. " CAMERA " .. chosen.cameraIndex
+    else
+        statusLabel.Text = "SELECTED " .. chosen.data.kind .. " CAMERA " .. chosen.cameraIndex
+    end
+end
+
+--============================================================
+-- SECTION MANAGEMENT
+--============================================================
+
+addSection = function(name)
+    sectionSerial += 1
+    local cleanName = tostring(name or ""):match("^%s*(.-)%s*$")
+    if cleanName == "" then cleanName = "Room " .. sectionSerial end
+    table.insert(sections, {
+        name = cleanName,
+        cameras = {}
+    })
+    selectedSection = #sections
+    selectedCamera = 0
+    refreshLists()
+end
+
+
+--============================================================
+-- CAMERA MANAGEMENT
+--============================================================
+
+local function addCamera(kind, model, cf)
+    local section = activeSection()
+    if not section then
+        model:Destroy()
+        statusLabel.Text = "CREATE A ROOM SECTION FIRST"
+        return
+    end
+
+    table.insert(section.cameras, {
+        kind = kind,
+        model = model,
+        baseCFrame = cf,
+        yaw = 0,
+        pitch = 0,
+        zoomLevel = 0,
+        zoomFov = nil
+    })
+
+    selectedCamera = #section.cameras
+    refreshLists()
+    statusLabel.Text = kind .. " CAMERA ADDED TO " .. section.name
+end
+
+-- DELETE ALL: remove every camera and close/destroy the complete camera menu.
+deleteEverything = function()
+    if fullyDeleted then return end
+    fullyDeleted = true
+
+    -- Leave camera view first so camera, audio listener and mouse are restored.
+    if viewingCamera then
+        exitView()
+    else
+        rotating = false
+        modelDragging = false
+        placingProCamera = false
+        UIS.MouseBehavior = Enum.MouseBehavior.Default
+        UIS.MouseIconEnabled = true
+        restoreAdvancedAudioListener()
+        if savedDefaultListenerLocation ~= nil then
+            pcall(function()
+                SoundService.DefaultListenerLocation = savedDefaultListenerLocation
+            end)
+            savedDefaultListenerLocation = nil
+        end
+    end
+
+    -- Destroy every camera in every room, not just the selected one.
+    for _, section in ipairs(sections) do
+        for _, data in ipairs(section.cameras) do
+            if data.model then
+                pcall(function() data.model:Destroy() end)
+                data.model = nil
+            end
+        end
+        table.clear(section.cameras)
+    end
+    table.clear(sections)
+    selectedCamera = 0
+    selectedSection = 0
+
+    -- Clear camera data only. The DYSERREALM menu and TAB 5 stay alive.
+    selectedSection = 0
+    selectedCamera = 0
+    fullyDeleted = false
+    refreshLists()
+    statusLabel.Text = "ALL CAMERAS DELETED — TAB 5 READY"
+    Dyser:AddLog(statusLabel.Text, COLORS.accent)
+end
+
+-- DELETE CAMERA button removes only the currently selected camera.
+deleteSelectedCamera = function()
+    if fullyDeleted then return end
+    local section = activeSection()
+    if not section or selectedCamera < 1 or selectedCamera > #section.cameras then
+        statusLabel.Text = "SELECT A CAMERA TO DELETE"
+        return
+    end
+
+    local deletingViewedCamera = viewingCamera
+    local data = section.cameras[selectedCamera]
+    if deletingViewedCamera then
+        exitView()
+    end
+
+    if data and data.model then
+        pcall(function() data.model:Destroy() end)
+    end
+    table.remove(section.cameras, selectedCamera)
+
+    if #section.cameras == 0 then
+        selectedCamera = 0
+    else
+        selectedCamera = math.clamp(selectedCamera, 1, #section.cameras)
+    end
+    refreshLists()
+    statusLabel.Text = "SELECTED CAMERA DELETED"
+end
+
+-- PRO CAMERA placement: click a surface
+local function placeProCamera()
+    local root = getRoot()
+    if not root then return end
+
+    camera = workspace.CurrentCamera
+    if not camera then return end
+
+    local mousePosition = UIS:GetMouseLocation()
+    local ray = camera:ViewportPointToRay(mousePosition.X, mousePosition.Y)
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.IgnoreWater = true
+
+    local exclude = {getCharacter()}
+    for _, section in ipairs(sections) do
+        for _, data in ipairs(section.cameras) do
+            if data.model then
+                table.insert(exclude, data.model)
+            end
+        end
+    end
+    params.FilterDescendantsInstances = exclude
+
+    local result = workspace:Raycast(
+        ray.Origin, ray.Direction * MAX_DISTANCE, params)
+
+    if not result then
+        statusLabel.Text = "STATUS: NO SURFACE FOUND"
+        return
+    end
+
+    if (result.Position - root.Position).Magnitude > MAX_DISTANCE then
+        statusLabel.Text = "STATUS: TOO FAR"
+        return
+    end
+
+    local target = root.Position + Vector3.new(0, 1, 0)
+    local model, cf = createProCameraModel(
+        result.Position, result.Normal.Unit, target)
+
+    addCamera("PRO", model, cf)
+    placingProCamera = false
+end
+
+toggleProPlacement = function()
+    if not activeSection() then
+        statusLabel.Text = "CREATE A ROOM SECTION FIRST"
+        return
+    end
+
+    placingProCamera = not placingProCamera
+    if placingProCamera then
+        statusLabel.Text = "PRO MODE: CLICK A WALL OR FLOOR"
+    else
+            statusLabel.Text = "PRO PLACEMENT CANCELLED"
+    end
+end
+
+-- NORMAL CAMERA: spawn in front of character immediately
+createNormalCamera = function()
+    if not activeSection() then
+        statusLabel.Text = "CREATE A ROOM SECTION FIRST"
+        return
+    end
+
+    local model, cf = createNormalCameraModel()
+    if model and cf then
+        addCamera("NORMAL", model, cf)
+    else
+        statusLabel.Text = "STATUS: CHARACTER NOT READY"
+    end
+end
+
+-- Camera settings are bound directly to the menu sliders, dropdown and keybind controls above.
+
+--============================================================
+-- INPUT
+--============================================================
+
+gconnect(UIS.InputBegan, function(input, processed)
+    if fullyDeleted then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        and placingProCamera and not processed then
+        placeProCamera()
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton2
+        and placingProCamera then
+        placingProCamera = false
+        statusLabel.Text = "PRO PLACEMENT CANCELLED"
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        and not processed and not placingProCamera and not viewingCamera then
+        local data = activeCamera()
+        if data and data.model and data.model.Parent then
+            modelDragging = true
+            statusLabel.Text = "ROTATING SELECTED CAMERA — RELEASE TO FINISH"
+            return
+        end
+    end
+
+    if processed then return end
+
+    -- Physical Delete removes all camera models but leaves the DYSERREALM menu open.
+    if input.UserInputType == Enum.UserInputType.Keyboard
+        and input.KeyCode == Enum.KeyCode.Delete then
+        deleteEverything()
+        return
+    end
+
+    if input.KeyCode == PREVIOUS_CAMERA_KEY then
+        cycleCamera(-1)
+        return
+    elseif input.KeyCode == NEXT_CAMERA_KEY then
+        cycleCamera(1)
+        return
+    end
+
+    if input.KeyCode == Enum.KeyCode.C then
+        enterView()
+        return
+    end
+
+    if viewingCamera
+        and input.UserInputType == Enum.UserInputType.MouseButton2 then
+        rotating = true
+        -- Lock the pointer only while the right mouse button is held.
+        -- GetMouseDelta() needs a locked pointer to provide reliable relative movement.
+        -- InputEnded releases it again, so the cursor is never left stuck.
+        UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+        UIS.MouseIconEnabled = false
+    end
+end)
+
+gconnect(UIS.InputEnded, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        if modelDragging then
+            modelDragging = false
+            statusLabel.Text = "CAMERA MODEL ROTATION COMPLETE"
+        end
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        rotating = false
+        if viewingCamera then
+            UIS.MouseBehavior = Enum.MouseBehavior.Default
+            UIS.MouseIconEnabled = true
+        end
+    end
+end)
+
+-- If the player alt-tabs while holding the right mouse button, stop rotating
+-- so the input state cannot remain stuck after returning to the game.
+gconnect(UIS.WindowFocusReleased, function()
+    if fullyDeleted then return end
+    rotating = false
+    if viewingCamera then
+        UIS.MouseBehavior = Enum.MouseBehavior.Default
+        UIS.MouseIconEnabled = true
+    end
+end)
+
+--============================================================
+-- CAMERA UPDATE
+--============================================================
+
+gconnect(RunService.RenderStepped, function()
+    if fullyDeleted or not viewingCamera then return end
+
+    local data = activeCamera()
+    if not data or not data.model or not data.model.Parent then
+        exitView()
+        return
+    end
+
+    if keepCharacterVisible then forceCharacterVisible() end
+
+    if rotating then
+        local delta = UIS:GetMouseDelta()
+        data.yaw = math.clamp(
+            data.yaw - math.rad(delta.X * SENSITIVITY),
+            -math.rad(MAX_HORIZONTAL_ANGLE),
+            math.rad(MAX_HORIZONTAL_ANGLE))
+        data.pitch = math.clamp(
+            data.pitch - math.rad(delta.Y * SENSITIVITY),
+            -math.rad(MAX_VERTICAL_ANGLE),
+            math.rad(MAX_VERTICAL_ANGLE))
+    end
+
+    local rotation = CFrame.Angles(0, data.yaw, 0)
+        * CFrame.Angles(data.pitch, 0, 0)
+    local direction = data.baseCFrame.Rotation * rotation
+
+    local bodyPosition = data.model.PrimaryPart.Position
+    local lensOffset = data.kind == "PRO" and 2.15 or 0.58
+    local viewPosition = bodyPosition + direction.LookVector * lensOffset
+
+    camera = workspace.CurrentCamera
+    if camera then
+        camera.CameraType = Enum.CameraType.Scriptable
+        camera.CFrame = CFrame.lookAt(
+            viewPosition, viewPosition + direction.LookVector)
+        -- Keep the advanced audio listener attached to the active camera.
+        if savedAudioListener and savedAudioListener.Parent ~= camera then
+            savedAudioListener.Parent = camera
+        end
+    end
+end)
+
+--============================================================
+-- RESPAWN / CLEANUP
+--============================================================
+
+gconnect(player.CharacterAdded, function()
+    if fullyDeleted then return end
+    if viewingCamera then exitView() end
+    placingProCamera = false
+end)
+
+page.Destroying:Connect(function()
+    if viewingCamera then exitView() end
+    for _, section in ipairs(sections) do
+        for _, data in ipairs(section.cameras) do
+            if data.model then pcall(function() data.model:Destroy() end) end
+        end
+    end
+end)
+
+--============================================================
+-- INITIAL ROOM
+--============================================================
+
+addSection("Main Room")
+selectedCamera = 0
+refreshLists()
+
+end
+
+__initDyserCameraTab(Tab5)
 end)
 
 -- ── History tab ────────────────────────────────────────────────────────
@@ -3230,1010 +4388,4 @@ Nav.refresh = function()
     if Nav.scanRows then Nav.scanRows() end
     if Nav.applyHints then Nav.applyHints() end
 end
---============================================================
--- CAMERA CONTROLS — BUILT WITH THE EXISTING DYSER MENU API
--- No extra ScreenGui or standalone camera panel is created.
---============================================================
-local cameraTab
-local function __initDyserCamera()
-    local Players = game:GetService("Players")
-    local UIS = game:GetService("UserInputService")
-    local RunService = game:GetService("RunService")
-    local SoundService = game:GetService("SoundService")
-    local player = Players.LocalPlayer
-    local MAX_DISTANCE, NORMAL_DISTANCE, NORMAL_HEIGHT = 35, 5, 2
-    local MAX_HORIZONTAL_ANGLE, MAX_VERTICAL_ANGLE, SENSITIVITY = 60, 70, 0.25
-    local sections, selectedSection, selectedCamera, sectionSerial = {}, 0, 0, 0
-    local fullyDeleted, viewingCamera, placingProCamera, rotating, modelDragging = false, false, false, false, false
-    local MODEL_ROTATION_SENSITIVITY = 0.35
-    local PREVIOUS_CAMERA_KEY, NEXT_CAMERA_KEY, waitingForCameraKey = Enum.KeyCode.Q, Enum.KeyCode.E, nil
-    local savedCameraType, savedCameraSubject, savedCameraFov
-    local savedListenerType, savedListenerObject, savedDefaultListenerLocation
-    local savedAudioListener, savedAudioListenerParent, savedMouseBehavior, savedMouseIconEnabled
-    local savedTransparency = {}
-    local camera = workspace.CurrentCamera
-    local function getCharacter() return player.Character end
-    local function getRoot() local c=getCharacter(); return c and c:FindFirstChild("HumanoidRootPart") end
-    local function activeSection() return sections[selectedSection] end
-    local function activeCamera() local s=activeSection(); if not s or selectedCamera<1 then return nil end; return s.cameras[selectedCamera] end
-    local function totalCameras() local n=0; for _,s in ipairs(sections) do n += #s.cameras end; return n end
-    local function control(text)
-        local signal=Instance.new("BindableEvent")
-        local object={Activated=signal.Event, Text=text}
-        return object, function() signal:Fire() end
-    end
-    local function addControl(name, callback)
-        local object, fire = control(name)
-        if callback then object.Activated:Connect(callback) end
-        cameraTab:AddButton({Text=name, Callback=function() fire() end})
-        return object
-    end
-    local statusText = "CAMERA SYSTEM READY"
-    local statusDisplay
-    local statusLabel = setmetatable({}, {
-        __index=function(_, key) if key == "Text" then return statusText end end,
-        __newindex=function(_, key, value)
-            if key == "Text" then
-                statusText = tostring(value)
-                if statusDisplay then statusDisplay.Text = "STATUS  /  " .. statusText end
-                pcall(function() AddLog(statusText, COLORS.accent) end)
-            end
-        end
-    })
-    local addProButton=addControl("Place PRO Camera — click a surface", function() end)
-    local addNormalButton=addControl("Add NORMAL Camera — in front of player", function() end)
-    local viewButton=addControl("View / Exit Selected Camera [C]", function() end)
-    local removeButton=addControl("Delete Selected Camera", function() end)
-    local addSectionButton=addControl("Add Room / Section", function() end)
-    local previousKeyButton=addControl("Set Previous Camera Key (default Q)", function() end)
-    local nextKeyButton=addControl("Set Next Camera Key (default E)", function() end)
-    local angleMinus=addControl("Decrease horizontal rotation limit", function() end)
-    local anglePlus=addControl("Increase horizontal rotation limit", function() end)
-    local sensitivityMinus=addControl("Decrease camera sensitivity", function() end)
-    local sensitivityPlus=addControl("Increase camera sensitivity", function() end)
-    local angleValue, sensitivityValue = {Text="60°"}, {Text="0.25"}
-    local sectionList, cameraList = {}, {}
-    local sectionLayout, cameraLayout = {AbsoluteContentSize={Y=0}}, {AbsoluteContentSize={Y=0}}
-local function makePart(parent, name, size, cf, color, material, shape)
-    local part = Instance.new("Part")
-    part.Name = name
-    part.Size = size
-    part.CFrame = cf
-    part.Color = color
-    part.Material = material or Enum.Material.Metal
-    part.Anchored = true
-    part.CanCollide = false
-    part.CanTouch = false
-    part.CanQuery = false
-    part.TopSurface = Enum.SurfaceType.Smooth
-    part.BottomSurface = Enum.SurfaceType.Smooth
-    if shape then part.Shape = shape end
-    part.Parent = parent
-    return part
-end
-
-local function addCylinder(parent, name, diameter, depth, cf, color, material)
-    return makePart(
-        parent, name, Vector3.new(depth, diameter, diameter),
-        cf * CFrame.Angles(0, 0, math.rad(90)),
-        color, material, Enum.PartType.Cylinder
-    )
-end
-
--- PRO camera: compact fixed CCTV turret / dome camera
-local function createProCameraModel(hitPosition, normal, target)
-    local model = Instance.new("Model")
-    model.Name = "DyserrealmProSecurityCamera"
-
-    local isWall = math.abs(normal.Y) < 0.65
-    local cf
-
-    if isWall then
-        cf = CFrame.lookAt(
-            hitPosition + normal * 0.62,
-            hitPosition + normal * 1.62,
-            Vector3.yAxis
-        )
-    else
-        local position = hitPosition + normal * 0.72
-        cf = CFrame.lookAt(position, target, normal)
-    end
-
-    model.Parent = workspace
-
-    local shell = Color3.fromRGB(28, 32, 39)
-    local trim = Color3.fromRGB(65, 72, 82)
-    local glassColor = Color3.fromRGB(8, 18, 27)
-
-    -- Low-profile mounting plate, kept behind the optical dome.
-    local plate = makePart(model, "MountingPlate",
-        Vector3.new(1.05, 0.88, 0.13),
-        cf * CFrame.new(0, 0, 0.48), shell, Enum.Material.Metal)
-    model.PrimaryPart = plate
-
-    -- Compact swivel neck and turret body.
-    makePart(model, "SwivelNeck", Vector3.new(0.42, 0.34, 0.38),
-        cf * CFrame.new(0, -0.02, 0.20), trim, Enum.Material.Metal,
-        Enum.PartType.Ball)
-
-    makePart(model, "TurretHousing", Vector3.new(0.92, 0.78, 0.82),
-        cf * CFrame.new(0, 0, -0.12), shell, Enum.Material.Metal,
-        Enum.PartType.Ball)
-
-    -- Dark smoked dome: rounded and compact, not a long protruding lens barrel.
-    local dome = makePart(model, "SmokedDome", Vector3.new(0.98, 0.82, 0.82),
-        cf * CFrame.new(0, -0.015, -0.23),
-        Color3.fromRGB(18, 29, 39), Enum.Material.Glass, Enum.PartType.Ball)
-    dome.Transparency = 0.28
-    dome.Reflectance = 0.12
-
-    -- Small optical module sits just inside the front of the dome.
-    addCylinder(model, "LensBezel", 0.34, 0.055,
-        cf * CFrame.new(0, 0, -0.635), trim, Enum.Material.Metal)
-
-    local lens = addCylinder(model, "OpticalLens", 0.245, 0.035,
-        cf * CFrame.new(0, 0, -0.674), glassColor, Enum.Material.Glass)
-    lens.Transparency = 0.08
-    lens.Reflectance = 0.25
-
-    local lensCore = addCylinder(model, "LensCore", 0.105, 0.018,
-        cf * CFrame.new(0, 0, -0.697), Color3.fromRGB(2, 8, 15),
-        Enum.Material.SmoothPlastic)
-
-    -- Subtle status LED; no bright light shining into the camera view.
-    local status = makePart(model, "StatusLED", Vector3.new(0.055, 0.055, 0.025),
-        cf * CFrame.new(0.34, 0.20, -0.49),
-        Color3.fromRGB(255, 45, 45), Enum.Material.Neon)
-    local statusLight = Instance.new("PointLight")
-    statusLight.Color = status.Color
-    statusLight.Brightness = 0.12
-    statusLight.Range = 1.2
-    statusLight.Parent = status
-
-    -- Four small mounting screws on the plate.
-    for _, x in ipairs({-0.39, 0.39}) do
-        for _, y in ipairs({-0.30, 0.30}) do
-            addCylinder(model, "MountingScrew", 0.055, 0.018,
-                cf * CFrame.new(x, y, 0.555),
-                Color3.fromRGB(145, 150, 158), Enum.Material.Metal)
-        end
-    end
-
-    -- Floor/ceiling placement keeps a short fixed mounting stem instead of a tripod.
-    if not isWall then
-        makePart(model, "MountingStem", Vector3.new(0.22, 0.24, 0.22),
-            cf * CFrame.new(0, 0, 0.68), trim, Enum.Material.Metal)
-    end
-
-    return model, cf
-end
-
--- NORMAL camera: a smaller camera spawned in front of the player
-local function createNormalCameraModel()
-    local root = getRoot()
-    if not root then return nil, nil end
-
-    local position = root.Position
-        + root.CFrame.LookVector * NORMAL_DISTANCE
-        + Vector3.new(0, NORMAL_HEIGHT, 0)
-
-    local cf = CFrame.lookAt(position, position + root.CFrame.LookVector)
-
-    local model = Instance.new("Model")
-    model.Name = "DyserrealmNormalCamera"
-    model.Parent = workspace
-
-    local body = makePart(model, "CameraBody",
-        Vector3.new(0.9, 0.65, 0.8), cf,
-        Color3.fromRGB(25, 30, 42), Enum.Material.Metal)
-    model.PrimaryPart = body
-
-    makePart(model, "CameraTop", Vector3.new(0.72, 0.07, 0.62),
-        cf * CFrame.new(0, 0.36, 0), Color3.fromRGB(55, 65, 82))
-
-    addCylinder(model, "LensRing", 0.42, 0.14,
-        cf * CFrame.new(0, 0, -0.46),
-        Color3.fromRGB(70, 85, 105), Enum.Material.Metal)
-
-    local lens = addCylinder(model, "Lens", 0.3, 0.06,
-        cf * CFrame.new(0, 0, -0.55),
-        Color3.fromRGB(0, 160, 255), Enum.Material.Glass)
-    lens.Transparency = 0.12
-
-    local glow = Instance.new("PointLight")
-    glow.Color = Color3.fromRGB(0, 170, 255)
-    glow.Brightness = 0.8
-    glow.Range = 3
-    glow.Parent = lens
-
-    local stand = makePart(model, "Stand", Vector3.new(0.25, 0.28, 0.25),
-        cf * CFrame.new(0, -0.45, 0.08),
-        Color3.fromRGB(50, 60, 75), Enum.Material.Metal)
-
-    return model, cf
-end
-
--- CHARACTER VISIBILITY
---============================================================
-
-local function forceCharacterVisible()
-    local character = getCharacter()
-    if not character then return end
-
-    for _, object in ipairs(character:GetDescendants()) do
-        if object:IsA("BasePart") then
-            if savedTransparency[object] == nil then
-                savedTransparency[object] = object.LocalTransparencyModifier
-            end
-            object.LocalTransparencyModifier = 0
-        end
-    end
-end
-
-local function restoreCharacterVisibility()
-    for part, value in pairs(savedTransparency) do
-        if part and part.Parent then
-            part.LocalTransparencyModifier = value
-        end
-    end
-    table.clear(savedTransparency)
-end
-
---============================================================
--- AUDIO LISTENER HELPERS
---============================================================
-
-local function findAudioListener()
-    -- Prefer the existing character listener: it is the one that otherwise
-    -- keeps hearing from the player's body instead of the remote camera.
-    local character = getCharacter()
-    if character then
-        for _, object in ipairs(character:GetDescendants()) do
-            if object:IsA("AudioListener") then
-                return object
-            end
-        end
-    end
-
-    local currentCamera = workspace.CurrentCamera
-    if currentCamera then
-        for _, object in ipairs(currentCamera:GetDescendants()) do
-            if object:IsA("AudioListener") then
-                return object
-            end
-        end
-    end
-
-    return nil
-end
-
-local function moveAdvancedAudioListenerToCamera()
-    local currentCamera = workspace.CurrentCamera
-    if not currentCamera then return end
-
-    -- The advanced audio listener may have been created at spawn under
-    -- the character. Changing DefaultListenerLocation alone does not
-    -- reliably move an already-created listener, so move that instance.
-    local listener = findAudioListener()
-    if listener and listener.Parent ~= currentCamera then
-        if not savedAudioListener then
-            savedAudioListener = listener
-            savedAudioListenerParent = listener.Parent
-        end
-        listener.Parent = currentCamera
-    end
-end
-
-local function restoreAdvancedAudioListener()
-    if savedAudioListener and savedAudioListener.Parent then
-        local originalParent = savedAudioListenerParent
-        if originalParent and originalParent.Parent then
-            pcall(function()
-                savedAudioListener.Parent = originalParent
-            end)
-        end
-    end
-    savedAudioListener = nil
-    savedAudioListenerParent = nil
-end
-
---============================================================
--- VIEW CONTROL
---============================================================
-
-local function exitView()
-    if not viewingCamera then return end
-
-    viewingCamera = false
-    rotating = false
-
-    camera = workspace.CurrentCamera
-    if camera then
-        camera.CameraType = savedCameraType or Enum.CameraType.Custom
-        local character = getCharacter()
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        camera.CameraSubject = humanoid or savedCameraSubject
-        camera.FieldOfView = savedCameraFov or 70
-    end
-
-    -- Restore the listener that was active before entering the security camera.
-    if savedListenerType then
-        pcall(function()
-            SoundService:SetListener(savedListenerType, savedListenerObject)
-        end)
-        savedListenerType = nil
-        savedListenerObject = nil
-    end
-
-    -- Restore the advanced AudioListener to the character/camera parent it had before viewing.
-    restoreAdvancedAudioListener()
-    if savedDefaultListenerLocation ~= nil then
-        pcall(function()
-            SoundService.DefaultListenerLocation = savedDefaultListenerLocation
-        end)
-        savedDefaultListenerLocation = nil
-    end
-
-    UIS.MouseBehavior = Enum.MouseBehavior.Default
-    UIS.MouseIconEnabled = true
-    restoreCharacterVisibility()
-    statusLabel.Text = "STATUS: READY"
-end
-
-local function enterView()
-    local data = activeCamera()
-    if not data or not data.model or not data.model.Parent then
-        statusLabel.Text = "STATUS: SELECT A CAMERA"
-        return
-    end
-
-    if viewingCamera then
-        exitView()
-        return
-    end
-
-    camera = workspace.CurrentCamera
-    if not camera then return end
-
-    savedCameraType = camera.CameraType
-    savedCameraSubject = camera.CameraSubject
-    savedCameraFov = camera.FieldOfView
-    data.zoomFov = data.zoomFov or savedCameraFov or 70
-    camera.FieldOfView = data.zoomFov
-
-    -- Move the 3D audio listening point to the active camera.
-    -- This affects positional Sound objects in the world (environmental audio).
-    local listenerOK, listenerType, listenerObject = pcall(function()
-        return SoundService:GetListener()
-    end)
-    if listenerOK then
-        savedListenerType = listenerType
-        savedListenerObject = listenerObject
-    end
-    pcall(function()
-        SoundService:SetListener(Enum.ListenerType.Camera, nil)
-    end)
-
-    -- Advanced Audio API: ask Roblox to use the camera, then explicitly
-    -- re-parent an already-created AudioListener if it was created on the character.
-    pcall(function()
-        savedDefaultListenerLocation = SoundService.DefaultListenerLocation
-        SoundService.DefaultListenerLocation = Enum.ListenerLocation.Camera
-    end)
-    task.spawn(function()
-        -- Allow Roblox a moment to create/move its default listener.
-        for _ = 1, 10 do
-            if not viewingCamera then return end
-            moveAdvancedAudioListenerToCamera()
-            if savedAudioListener or (workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChildWhichIsA("AudioListener", true)) then
-                return
-            end
-            task.wait(0.1)
-        end
-    end)
-
-    savedMouseBehavior = UIS.MouseBehavior
-    savedMouseIconEnabled = UIS.MouseIconEnabled
-
-    viewingCamera = true
-    -- Keep the pointer free while viewing. Camera rotation is handled from
-    -- mouse movement deltas, so locking the cursor is not necessary.
-    UIS.MouseBehavior = Enum.MouseBehavior.Default
-    UIS.MouseIconEnabled = true
-    camera.CameraType = Enum.CameraType.Scriptable
-    forceCharacterVisible()
-    statusLabel.Text = "STATUS: VIEWING " .. data.kind .. " CAMERA"
-end
-
-viewButton.Activated:Connect(enterView)
-
---============================================================
--- LIST REFRESH
---============================================================
-
--- Live inventory rendered inside the existing TAB 5 page (not a second ScreenGui).
-local inventoryPage = cameraTab:GetPage()
-local inventoryFrame = Instance.new("Frame")
-inventoryFrame.Name = "CameraInventory"
-inventoryFrame.BackgroundTransparency = 1
-inventoryFrame.BorderSizePixel = 0
-inventoryFrame.Size = UDim2.new(1, -8, 0, 0)
-inventoryFrame.AutomaticSize = Enum.AutomaticSize.Y
-inventoryFrame.LayoutOrder = 900
-inventoryFrame.Parent = inventoryPage
-local inventoryLayout = Instance.new("UIListLayout")
-inventoryLayout.SortOrder = Enum.SortOrder.LayoutOrder
-inventoryLayout.Padding = UDim.new(0, 4)
-inventoryLayout.Parent = inventoryFrame
-statusDisplay = label(inventoryFrame, "TextLabel", {
-    Size = UDim2.new(1, -4, 0, 23), BackgroundTransparency = 0.12,
-    BackgroundColor3 = COLORS.panel2, Text = "STATUS  /  CAMERA SYSTEM READY",
-    TextSize = RS.n(TSIZES.label), Font = FONTS.bold,
-    TextColor3 = COLORS.accent, TextXAlignment = Enum.TextXAlignment.Left,
-    Category = "Labels",
-})
-corner(statusDisplay, 4)
-statusDisplay.LayoutOrder = 0
-
-local function inventoryButton(parent, caption, selected, callback)
-    local b = label(parent, "TextButton", {
-        Size = UDim2.new(1, -4, 0, 25),
-        BackgroundTransparency = selected and 0.02 or 0.18,
-        BackgroundColor3 = selected and COLORS.accentDk or COLORS.panel,
-        Text = caption, TextSize = RS.n(TSIZES.label),
-        Font = FONTS.semibold or FONTS.bold,
-        TextColor3 = COLORS.white, TextXAlignment = Enum.TextXAlignment.Left,
-        AutoButtonColor = false, Category = "Buttons",
-    })
-    corner(b, 4)
-    stroke(b, selected and COLORS.accent or COLORS.lineLight, 1, selected and 0.1 or 0.45)
-    b.MouseButton1Click:Connect(function()
-        playsfx("click")
-        callback()
-    end)
-    return b
-end
-
-local function refreshLists()
-    local count = totalCameras()
-    statusLabel.Text = "ROOMS: " .. #sections .. " | CAMERAS: " .. count
-    for _, child in ipairs(inventoryFrame:GetChildren()) do
-        if child ~= inventoryLayout and child ~= statusDisplay then child:Destroy() end
-    end
-    local order = 1
-    local heading = label(inventoryFrame, "TextLabel", {
-        Size = UDim2.new(1, -4, 0, 22), BackgroundTransparency = 1,
-        Text = "CAMERA INVENTORY  /  " .. count,
-        TextSize = RS.n(TSIZES.label), Font = FONTS.bold,
-        TextColor3 = COLORS.accent, TextXAlignment = Enum.TextXAlignment.Left,
-        Category = "Labels",
-    })
-    heading.LayoutOrder = order; order += 1
-    for si, section in ipairs(sections) do
-        local roomButton = inventoryButton(inventoryFrame,
-            (si == selectedSection and "▾  " or "▸  ") .. section.name .. "  [" .. #section.cameras .. "]",
-            si == selectedSection, function()
-                selectedSection = si
-                selectedCamera = 0
-                refreshLists()
-            end)
-        roomButton.LayoutOrder = order; order += 1
-        if si == selectedSection then
-            if #section.cameras == 0 then
-                local empty = label(inventoryFrame, "TextLabel", {
-                    Size = UDim2.new(1, -12, 0, 22), BackgroundTransparency = 1,
-                    Text = "    No cameras in this room yet",
-                    TextSize = RS.n(TSIZES.small or TSIZES.label),
-                    Font = FONTS.default,
-                    TextColor3 = COLORS.text, TextXAlignment = Enum.TextXAlignment.Left,
-                    Category = "Labels",
-                })
-                empty.LayoutOrder = order; order += 1
-            end
-            for ci, data in ipairs(section.cameras) do
-                local cameraButton = inventoryButton(inventoryFrame,
-                    "      " .. (ci == selectedCamera and "●  " or "○  ") .. data.kind .. " CAMERA  #" .. ci,
-                    ci == selectedCamera, function()
-                        selectedSection = si
-                        selectedCamera = ci
-                        refreshLists()
-                        statusLabel.Text = "SELECTED " .. data.kind .. " CAMERA " .. ci
-                    end)
-                cameraButton.LayoutOrder = order; order += 1
-            end
-        end
-    end
-end
-
--- Return cameras in a stable order: section 1 camera 1..N, then section 2, etc.
-local function getAllCameraEntries()
-    local entries = {}
-    for sectionIndex, section in ipairs(sections) do
-        for cameraIndex, data in ipairs(section.cameras) do
-            if data.model and data.model.Parent then
-                table.insert(entries, {
-                    sectionIndex = sectionIndex,
-                    cameraIndex = cameraIndex,
-                    data = data
-                })
-            end
-        end
-    end
-    return entries
-end
-
-local function cycleCamera(direction)
-    local entries = getAllCameraEntries()
-    if #entries == 0 then
-        statusLabel.Text = "NO CAMERAS AVAILABLE"
-        return
-    end
-
-    local current = 0
-    for i, entry in ipairs(entries) do
-        if entry.sectionIndex == selectedSection
-            and entry.cameraIndex == selectedCamera then
-            current = i
-            break
-        end
-    end
-
-    local nextIndex
-    if current == 0 then
-        nextIndex = direction > 0 and 1 or #entries
-    else
-        nextIndex = ((current - 1 + direction) % #entries) + 1
-    end
-
-    local chosen = entries[nextIndex]
-    selectedSection = chosen.sectionIndex
-    selectedCamera = chosen.cameraIndex
-    refreshLists()
-
-    if viewingCamera then
-        -- Keep viewing mode active; apply the newly selected camera's own zoom.
-        camera = workspace.CurrentCamera
-        if camera then
-            chosen.data.zoomFov = chosen.data.zoomFov or savedCameraFov or 70
-            camera.FieldOfView = chosen.data.zoomFov
-        end
-        rotating = false
-        UIS.MouseBehavior = Enum.MouseBehavior.Default
-        UIS.MouseIconEnabled = true
-        statusLabel.Text = "SWITCHED TO " .. chosen.data.kind .. " CAMERA " .. chosen.cameraIndex
-    else
-        statusLabel.Text = "SELECTED " .. chosen.data.kind .. " CAMERA " .. chosen.cameraIndex
-    end
-end
-
---============================================================
--- SECTION MANAGEMENT
---============================================================
-
-local function addSection(name)
-    sectionSerial += 1
-    table.insert(sections, {
-        name = name or ("Room " .. sectionSerial),
-        cameras = {}
-    })
-    selectedSection = #sections
-    selectedCamera = 0
-    refreshLists()
-end
-
-addSection("Main Room")
-addSectionButton.Activated:Connect(function()
-    addSection()
-end)
-
---============================================================
--- CAMERA MANAGEMENT
---============================================================
-
-local function addCamera(kind, model, cf)
-    local section = activeSection()
-    if not section then
-        model:Destroy()
-        statusLabel.Text = "CREATE A ROOM SECTION FIRST"
-        return
-    end
-
-    table.insert(section.cameras, {
-        kind = kind,
-        model = model,
-        baseCFrame = cf,
-        yaw = 0,
-        pitch = 0,
-        zoomLevel = 0,
-        zoomFov = nil
-    })
-
-    selectedCamera = #section.cameras
-    refreshLists()
-    statusLabel.Text = kind .. " CAMERA ADDED TO " .. section.name
-end
-
--- DELETE ALL: remove every camera while keeping the main DYSER menu active.
-local function deleteEverything()
-    if fullyDeleted then return end
-    waitingForCameraKey = nil
-
-    -- Leave camera view first so camera, audio listener and mouse are restored.
-    if viewingCamera then
-        exitView()
-    else
-        rotating = false
-        modelDragging = false
-        placingProCamera = false
-        UIS.MouseBehavior = Enum.MouseBehavior.Default
-        UIS.MouseIconEnabled = true
-        restoreAdvancedAudioListener()
-        if savedDefaultListenerLocation ~= nil then
-            pcall(function()
-                SoundService.DefaultListenerLocation = savedDefaultListenerLocation
-            end)
-            savedDefaultListenerLocation = nil
-        end
-    end
-
-    -- Destroy every camera in every room, not just the selected one.
-    for _, section in ipairs(sections) do
-        for _, data in ipairs(section.cameras) do
-            if data.model then
-                pcall(function() data.model:Destroy() end)
-                data.model = nil
-            end
-        end
-        table.clear(section.cameras)
-    end
-    table.clear(sections)
-    selectedCamera = 0
-    selectedSection = 0
-
-    fullyDeleted = false
-    refreshLists()
-    statusLabel.Text = "ALL CAMERAS DELETED — MENU STILL ACTIVE"
-    AddLog(statusLabel.Text, COLORS.accent)
-end
-
--- DELETE CAMERA button removes only the currently selected camera.
-local function deleteSelectedCamera()
-    if fullyDeleted then return end
-    local section = activeSection()
-    if not section or selectedCamera < 1 or selectedCamera > #section.cameras then
-        statusLabel.Text = "SELECT A CAMERA TO DELETE"
-        return
-    end
-
-    local deletingViewedCamera = viewingCamera
-    local data = section.cameras[selectedCamera]
-    if deletingViewedCamera then
-        exitView()
-    end
-
-    if data and data.model then
-        pcall(function() data.model:Destroy() end)
-    end
-    table.remove(section.cameras, selectedCamera)
-
-    if #section.cameras == 0 then
-        selectedCamera = 0
-    else
-        selectedCamera = math.clamp(selectedCamera, 1, #section.cameras)
-    end
-    refreshLists()
-    statusLabel.Text = "SELECTED CAMERA DELETED"
-end
-
-removeButton.Activated:Connect(deleteSelectedCamera)
-
--- PRO CAMERA placement: click a surface
-local function placeProCamera()
-    local root = getRoot()
-    if not root then return end
-
-    camera = workspace.CurrentCamera
-    if not camera then return end
-
-    local mousePosition = UIS:GetMouseLocation()
-    local ray = camera:ViewportPointToRay(mousePosition.X, mousePosition.Y)
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.IgnoreWater = true
-
-    local exclude = {getCharacter()}
-    for _, section in ipairs(sections) do
-        for _, data in ipairs(section.cameras) do
-            if data.model then
-                table.insert(exclude, data.model)
-            end
-        end
-    end
-    params.FilterDescendantsInstances = exclude
-
-    local result = workspace:Raycast(
-        ray.Origin, ray.Direction * MAX_DISTANCE, params)
-
-    if not result then
-        statusLabel.Text = "STATUS: NO SURFACE FOUND"
-        return
-    end
-
-    if (result.Position - root.Position).Magnitude > MAX_DISTANCE then
-        statusLabel.Text = "STATUS: TOO FAR"
-        return
-    end
-
-    local target = root.Position + Vector3.new(0, 1, 0)
-    local model, cf = createProCameraModel(
-        result.Position, result.Normal.Unit, target)
-
-    addCamera("PRO", model, cf)
-    placingProCamera = false
-    addProButton.Text = "+ PRO CAMERA: CLICK SURFACE"
-end
-
-addProButton.Activated:Connect(function()
-    if not activeSection() then
-        statusLabel.Text = "CREATE A ROOM SECTION FIRST"
-        return
-    end
-
-    placingProCamera = not placingProCamera
-    if placingProCamera then
-        addProButton.Text = "CLICK A SURFACE..."
-        statusLabel.Text = "PRO MODE: CLICK A WALL OR FLOOR"
-    else
-        addProButton.Text = "+ PRO CAMERA: CLICK SURFACE"
-        statusLabel.Text = "PRO PLACEMENT CANCELLED"
-    end
-end)
-
--- NORMAL CAMERA: spawn in front of character immediately
-addNormalButton.Activated:Connect(function()
-    if not activeSection() then
-        statusLabel.Text = "CREATE A ROOM SECTION FIRST"
-        return
-    end
-
-    local model, cf = createNormalCameraModel()
-    if model and cf then
-        addCamera("NORMAL", model, cf)
-    else
-        statusLabel.Text = "STATUS: CHARACTER NOT READY"
-    end
-end)
-
---============================================================
--- SETTINGS EVENTS
---============================================================
-
-local function updateCameraKeyLabels()
-    previousKeyButton.Text = "PREVIOUS CAMERA: " .. PREVIOUS_CAMERA_KEY.Name
-    nextKeyButton.Text = "NEXT CAMERA: " .. NEXT_CAMERA_KEY.Name
-end
-
-previousKeyButton.Activated:Connect(function()
-    waitingForCameraKey = "previous"
-    previousKeyButton.Text = "PRESS A KEY..."
-end)
-
-nextKeyButton.Activated:Connect(function()
-    waitingForCameraKey = "next"
-    nextKeyButton.Text = "PRESS A KEY..."
-end)
-updateCameraKeyLabels()
-
-angleMinus.Activated:Connect(function()
-    MAX_HORIZONTAL_ANGLE = math.max(15, MAX_HORIZONTAL_ANGLE - 15)
-    angleValue.Text = MAX_HORIZONTAL_ANGLE .. "°"
-    for _, section in ipairs(sections) do
-        for _, data in ipairs(section.cameras) do
-            data.yaw = math.clamp(data.yaw,
-                -math.rad(MAX_HORIZONTAL_ANGLE),
-                math.rad(MAX_HORIZONTAL_ANGLE))
-        end
-    end
-end)
-
-anglePlus.Activated:Connect(function()
-    MAX_HORIZONTAL_ANGLE = math.min(150, MAX_HORIZONTAL_ANGLE + 15)
-    angleValue.Text = MAX_HORIZONTAL_ANGLE .. "°"
-end)
-
-sensitivityMinus.Activated:Connect(function()
-    SENSITIVITY = math.max(0.05, SENSITIVITY - 0.05)
-    sensitivityValue.Text = string.format("%.2f", SENSITIVITY)
-end)
-
-sensitivityPlus.Activated:Connect(function()
-    SENSITIVITY = math.min(1, SENSITIVITY + 0.05)
-    sensitivityValue.Text = string.format("%.2f", SENSITIVITY)
-end)
-
---============================================================
--- INPUT
---============================================================
-
-UIS.InputBegan:Connect(function(input, processed)
-    if fullyDeleted then return end
-
-    -- Key-binding capture takes priority over camera controls.
-    if waitingForCameraKey then
-        if input.UserInputType == Enum.UserInputType.Keyboard
-            and input.KeyCode ~= Enum.KeyCode.Unknown
-            and input.KeyCode ~= Enum.KeyCode.Escape then
-            if waitingForCameraKey == "previous" then
-                PREVIOUS_CAMERA_KEY = input.KeyCode
-                if NEXT_CAMERA_KEY == PREVIOUS_CAMERA_KEY then
-                    NEXT_CAMERA_KEY = Enum.KeyCode.E
-                end
-            else
-                NEXT_CAMERA_KEY = input.KeyCode
-                if PREVIOUS_CAMERA_KEY == NEXT_CAMERA_KEY then
-                    PREVIOUS_CAMERA_KEY = Enum.KeyCode.Q
-                end
-            end
-            waitingForCameraKey = nil
-            updateCameraKeyLabels()
-        elseif input.KeyCode == Enum.KeyCode.Escape then
-            waitingForCameraKey = nil
-            updateCameraKeyLabels()
-        end
-        return
-    end
-
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        and placingProCamera and not processed then
-        placeProCamera()
-        return
-    end
-
-    if input.UserInputType == Enum.UserInputType.MouseButton2
-        and placingProCamera then
-        placingProCamera = false
-        addProButton.Text = "+ PRO CAMERA: CLICK SURFACE"
-        statusLabel.Text = "PRO PLACEMENT CANCELLED"
-        return
-    end
-
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        and not processed and not placingProCamera and not viewingCamera then
-        local data = activeCamera()
-        if data and data.model and data.model.Parent then
-            modelDragging = true
-            statusLabel.Text = "ROTATING SELECTED CAMERA — RELEASE TO FINISH"
-            return
-        end
-    end
-
-    if processed then return end
-
-    -- Physical Delete key removes all camera models; the DYSERREALM menu remains active.
-    if input.UserInputType == Enum.UserInputType.Keyboard
-        and input.KeyCode == Enum.KeyCode.Delete then
-        deleteEverything()
-        return
-    end
-
-    if input.KeyCode == PREVIOUS_CAMERA_KEY then
-        cycleCamera(-1)
-        return
-    elseif input.KeyCode == NEXT_CAMERA_KEY then
-        cycleCamera(1)
-        return
-    end
-
-    if input.KeyCode == Enum.KeyCode.C then
-        enterView()
-        return
-    end
-
-    if viewingCamera
-        and input.UserInputType == Enum.UserInputType.MouseButton2 then
-        rotating = true
-        -- Lock the pointer only while the right mouse button is held.
-        -- GetMouseDelta() needs a locked pointer to provide reliable relative movement.
-        -- InputEnded releases it again, so the cursor is never left stuck.
-        UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
-        UIS.MouseIconEnabled = false
-    end
-end)
-
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        if modelDragging then
-            modelDragging = false
-            statusLabel.Text = "CAMERA MODEL ROTATION COMPLETE"
-        end
-        modelDragging = false
-    end
-
-    if input.UserInputType == Enum.UserInputType.MouseButton2 then
-        rotating = false
-        if viewingCamera then
-            UIS.MouseBehavior = Enum.MouseBehavior.Default
-            UIS.MouseIconEnabled = true
-        end
-    end
-end)
-
--- If the player alt-tabs while holding the right mouse button, stop rotating
--- so the input state cannot remain stuck after returning to the game.
-UIS.WindowFocusReleased:Connect(function()
-    if fullyDeleted then return end
-    rotating = false
-    if viewingCamera then
-        UIS.MouseBehavior = Enum.MouseBehavior.Default
-        UIS.MouseIconEnabled = true
-    end
-end)
-
---============================================================
--- CAMERA UPDATE
---============================================================
-
-RunService.RenderStepped:Connect(function()
-    if fullyDeleted or not viewingCamera then return end
-
-    local data = activeCamera()
-    if not data or not data.model or not data.model.Parent then
-        exitView()
-        return
-    end
-
-    forceCharacterVisible()
-
-    if rotating then
-        local delta = UIS:GetMouseDelta()
-        data.yaw = math.clamp(
-            data.yaw - math.rad(delta.X * SENSITIVITY),
-            -math.rad(MAX_HORIZONTAL_ANGLE),
-            math.rad(MAX_HORIZONTAL_ANGLE))
-        data.pitch = math.clamp(
-            data.pitch - math.rad(delta.Y * SENSITIVITY),
-            -math.rad(MAX_VERTICAL_ANGLE),
-            math.rad(MAX_VERTICAL_ANGLE))
-    end
-
-    local rotation = CFrame.Angles(0, data.yaw, 0)
-        * CFrame.Angles(data.pitch, 0, 0)
-    local direction = data.baseCFrame.Rotation * rotation
-
-    local bodyPosition = data.model.PrimaryPart.Position
-    local lensOffset = data.kind == "PRO" and 1.30 or 0.58
-    local viewPosition = bodyPosition + direction.LookVector * lensOffset
-
-    camera = workspace.CurrentCamera
-    if camera then
-        camera.CameraType = Enum.CameraType.Scriptable
-        camera.CFrame = CFrame.lookAt(
-            viewPosition, viewPosition + direction.LookVector)
-        -- Keep the advanced audio listener attached to the active camera.
-        if savedAudioListener and savedAudioListener.Parent ~= camera then
-            savedAudioListener.Parent = camera
-        end
-    end
-end)
-
---============================================================
--- RESPAWN / CLEANUP
---============================================================
-
-player.CharacterAdded:Connect(function()
-    if fullyDeleted then return end
-    if viewingCamera then exitView() end
-    placingProCamera = false
-    addProButton.Text = "+ PRO CAMERA: CLICK SURFACE"
-end)
-
-
-end
-
-safe("Camera system (Settings TAB 5)", function()
-    cameraTab = Nav.cameraTab
-    if cameraTab then __initDyserCamera() end
-end)
-
 return { Dyser = Dyser, Window = Window, UI = UI, Nav = Nav, refresh = Nav.refresh }
