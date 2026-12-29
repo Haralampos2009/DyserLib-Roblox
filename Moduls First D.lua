@@ -32,7 +32,7 @@ local SIDE_TABS  = {} -- боковые вкладки добавляются ч
 -- Built-in right-hand tabs. Info, Settings, History and Cursor are NOT built here any more: the second module adds them
 -- with Window:AddRightTab(...). The library only provides what they need: Dyser.UI, the history log, the sound / hotkey
 -- API and the cursor table.
-local RIGHT_TABS = { "Themes" }
+local RIGHT_TABS = {}   -- Themes is now a mini tab of Settings (see api:AddThemes)
 
 local COLORS = {
     windowBg  = Color3.fromRGB(0,   0,   0), -- Dynamic Window Background
@@ -1733,49 +1733,49 @@ end
 -- ===================== TAB CONTENT =====================
 local TAB_CONTENT = {
     Themes = {
-        {"section", "Оформление интерфейса"},
-        {"button", "Пузырьковое оформление", function() setBubbles(true) end},
-        {"button", "Сплошное оформление", function() setBubbles(false) end},
-        {"section", "Снег: нажми на него на меню, чтобы он осыпался"},
-        {"button", "Показать снег на меню", function() setMenuSnow(true) end},
-        {"button", "Скрыть снег на меню", function() setMenuSnow(false) end},
+        {"section", "Interface Style"},
+        {"button", "Bubble Theme", function() setBubbles(true) end},
+        {"button", "Solid Theme", function() setBubbles(false) end},
+        {"section", "Snow: click it on the menu to shake it off"},
+        {"button", "Show Menu Snow", function() setMenuSnow(true) end},
+        {"button", "Hide Menu Snow", function() setMenuSnow(false) end},
         
-        {"section", "Цвета"},
-        {"colorpicker", "Акцентный цвет (кнопки и другое)", COLORS.accent, function(c)
+        {"section", "Colors"},
+        {"colorpicker", "Accent Color (Buttons, etc.)", COLORS.accent, function(c)
             ui.savedAccentColor = c
             if not ui.rainbow then setAccent(c) end
         end},
-        {"colorpicker", "Общий цвет текста", COLORS.text, function(c) setTextColor(c) end},
-        {"colorpicker", "Фон окна", COLORS.windowBg, function(c) setWindowBackground(c) end},
-        {"colorpicker", "Цвет панели", COLORS.panel, function(c) setPanel(c) end},
-        {"colorpicker", "Цвет второй панели", COLORS.panel2, function(c) setPanel2(c) end},
-        {"colorpicker", "Цвет полосы прокрутки", COLORS.scrollbar, function(c) setScrollbarColor(c) end},
+        {"colorpicker", "Text Color (Global)", COLORS.text, function(c) setTextColor(c) end},
+        {"colorpicker", "Window Background", COLORS.windowBg, function(c) setWindowBackground(c) end},
+        {"colorpicker", "Panel Color", COLORS.panel, function(c) setPanel(c) end},
+        {"colorpicker", "Panel2 Color", COLORS.panel2, function(c) setPanel2(c) end},
+        {"colorpicker", "Scrollbar Color", COLORS.scrollbar, function(c) setScrollbarColor(c) end},
 
-        {"section", "Радужный режим"},
-        {"toggle", "Радужный акцент (заголовок, кнопки и другое)", function(v)
+        {"section", "Rainbow Mode"},
+        {"toggle", "Rainbow Accent (title, buttons, etc.)", function(v)
             ui.rainbow = v
             if not v then
                 setAccent(ui.savedAccentColor or COLORS.accent)
             end
         end},
-        {"slider", "Скорость смены цветов", 40, 0.4, function(a) ui.rainbowSpeed = a * 2.0 end},
+        {"slider", "Rainbow Speed", 40, 0.4, function(a) ui.rainbowSpeed = a * 2.0 end},
 
-        {"section", "Прозрачность"},
-        {"slider", "Фон окна", 0, 0, function(a) setWindowTransparency(a) end},
-        {"slider", "Верхняя панель", 0, 0, function(a) setPanel2Transparency(a) end},
-        {"slider", "Боковая панель", 0, 0, function(a) setPanelTransparency(a) end},
+        {"section", "Transparency"},
+        {"slider", "Window BG", 0, 0, function(a) setWindowTransparency(a) end},
+        {"slider", "TopBar", 0, 0, function(a) setPanel2Transparency(a) end},
+        {"slider", "Side Panel", 0, 0, function(a) setPanelTransparency(a) end},
         
-        {"section", "Размер вкладок"},
-        {"slider", "Размер верхних вкладок", 50, 0.5, function(a) updateTextSize("TopTabs", math.floor(8 + a * 16)) end},
-        {"slider", "Размер боковых вкладок", 50, 0.5, function(a) updateTextSize("SideTabs", math.floor(8 + a * 16)) end},
+        {"section", "Tab Size"},
+        {"slider", "Top Tabs Size", 50, 0.5, function(a) updateTextSize("TopTabs", math.floor(8 + a * 16)) end},
+        {"slider", "Side Tabs Size", 50, 0.5, function(a) updateTextSize("SideTabs", math.floor(8 + a * 16)) end},
         
-        {"section", "Размер элементов"},
-        {"slider", "Размер кнопок копирования и сохранения", 50, 0.5, function(a) updateTextSize("ActionButtons", math.floor(9 + a * 14)) end},
-        {"slider", "Размер обычных кнопок", 50, 0.5, function(a) updateTextSize("Buttons", math.floor(9 + a * 16)) end},
-        {"slider", "Размер текста ползунков", 50, 0.5, function(a) updateTextSize("Sliders", math.floor(9 + a * 16)) end},
-        {"slider", "Размер полей ввода", 50, 0.5, function(a) updateTextSize("Inputs", math.floor(8 + a * 14)) end},
-        {"slider", "Размер текста палитры", 50, 0.5, function(a) updateTextSize("Palettes", math.floor(8 + a * 14)) end},
-        {"slider", "Размер остального текста", 50, 0.5, function(a) updateTextSize("Labels", math.floor(9 + a * 16)) end},
+        {"section", "Element Size"},
+        {"slider", "Copy / Save Buttons Size", 50, 0.5, function(a) updateTextSize("ActionButtons", math.floor(9 + a * 14)) end},
+        {"slider", "Regular Buttons Size", 50, 0.5, function(a) updateTextSize("Buttons", math.floor(9 + a * 16)) end},
+        {"slider", "Slider Text Size", 50, 0.5, function(a) updateTextSize("Sliders", math.floor(9 + a * 16)) end},
+        {"slider", "Input Fields Size", 50, 0.5, function(a) updateTextSize("Inputs", math.floor(8 + a * 14)) end},
+        {"slider", "Palette Text Size", 50, 0.5, function(a) updateTextSize("Palettes", math.floor(8 + a * 14)) end},
+        {"slider", "Other Text Size", 50, 0.5, function(a) updateTextSize("Labels", math.floor(9 + a * 16)) end},
     },
 
 }
@@ -1799,10 +1799,6 @@ end
 
 for _,name in ipairs(SIDE_TABS) do
     if Nav.tabPages[name] then buildPage(Nav.tabPages[name],TAB_CONTENT[name] or {},name) end
-end
-
-if Nav.rightTabPgs["Themes"] then
-    buildPage(Nav.rightTabPgs["Themes"], TAB_CONTENT["Themes"] or {}, "Themes")
 end
 
 if Nav.topTabBtns[1] then selectTop(Nav.topTabBtns[1].button,Nav.topTabBtns[1].name) end
@@ -2893,6 +2889,12 @@ local function makeSideTabAPI(page, sideName)
         pageSection  = curSection  -- запоминаем (возможно обновлённую addSection'ом) секцию
         settingsPage = prevPage
         curSection   = prevSection
+    end
+
+    -- builds the whole Themes content on this page
+    function api:AddThemes()
+        withPage(function() buildPage(page, TAB_CONTENT.Themes, sideName) end)
+        return self
     end
 
     function api:AddSection(txt)
