@@ -2978,8 +2978,8 @@ local function makeSideTabAPI(page, sideName)
         local bar = Instance.new("Frame", RS.pane)
         bar.Name = sideName.."SubTabBar"
         bar.Position = UDim2.fromOffset(5, 54)          -- под строкой поиска (y = 29 занимает второй модуль)
-        -- по 3 кнопки в ряд; чем больше вкладок, тем больше рядов
-        local perRow = 3
+        -- все кнопки в один ряд: ширина делится поровну между вкладками
+        local perRow = #names
         local barH = math.ceil(#names / perRow) * 26 - 4
         local top = 54 + barH + 4                       -- отсюда начинаются страницы
         bar.Size = UDim2.new(1, -10, 0, barH)
