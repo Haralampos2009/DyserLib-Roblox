@@ -956,61 +956,71 @@ local function buildFourth(ctx)
         end
     end
 
-    -- Settings > Server Chat: a compact live panel below the menu.
-    -- Only messages Roblox TextChatService delivers to this client are displayed.
+    -- ── Settings > Server Chat: independent, movable-by-presets chat panel.
+    -- It uses only TextChatService channels available to the local player.
     do
         local Settings = Nav and Nav.settingsTab
         local screen = Second.UI and Second.UI.screenGui
         if Settings and screen then
             local TextChatService = game:GetService("TextChatService")
             local Players = game:GetService("Players")
-            local RunService = game:GetService("RunService")
             local UI = Second.UI
             local COLORS = UI.COLORS
             local history, enabled = {}, false
             local limit = 60
+            local cornerIndex = 4
+            local selectedMode = "Global"
+            local whisperTarget = ""
+            local busy = false
+
+            -- Separate ScreenGui: hiding/minimizing the main menu will NOT hide this panel.
+            local chatGui = Instance.new("ScreenGui")
+            chatGui.Name = "DyserServerChatOverlay"
+            chatGui.ResetOnSpawn = false
+            chatGui.IgnoreGuiInset = true
+            chatGui.DisplayOrder = 2147483000
+            chatGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+            chatGui.Enabled = true
+            chatGui.Parent = OVERLAY
 
             local panel = Instance.new("Frame")
             panel.Name = "DyserServerChatPanel"
             panel.Visible = false
-            panel.Size = UDim2.fromOffset(330, 188)
+            panel.Size = UDim2.fromOffset(350, 260)
             panel.BackgroundColor3 = Color3.fromRGB(9, 12, 16)
-            panel.BackgroundTransparency = 0.08
+            panel.BackgroundTransparency = 0.06
             panel.BorderSizePixel = 0
             panel.ZIndex = 800
-            panel.Parent = screen
-            local panelCorner = Instance.new("UICorner")
+            panel.Parent = chatGui
+            local panelCorner = Instance.new("UICorner", panel)
             panelCorner.CornerRadius = UDim.new(0, 7)
-            panelCorner.Parent = panel
-            local panelStroke = Instance.new("UIStroke")
+            local panelStroke = Instance.new("UIStroke", panel)
             panelStroke.Color = COLORS.line
             panelStroke.Thickness = 1
             panelStroke.Transparency = 0.18
-            panelStroke.Parent = panel
 
             local header = Instance.new("TextLabel")
             header.Name = "Header"
             header.BackgroundColor3 = Color3.fromRGB(16, 20, 27)
-            header.BackgroundTransparency = 0.05
+            header.BackgroundTransparency = 0.02
             header.BorderSizePixel = 0
-            header.Size = UDim2.new(1, 0, 0, 27)
+            header.Size = UDim2.new(1, 0, 0, 28)
             header.Font = Enum.Font.GothamBold
-            header.Text = "  SERVER CHAT"
+            header.Text = "  DYSERREALM  /  SERVER CHAT"
             header.TextColor3 = COLORS.accent
             header.TextSize = 11
             header.TextXAlignment = Enum.TextXAlignment.Left
             header.ZIndex = 801
             header.Parent = panel
-            local headerCorner = Instance.new("UICorner")
+            local headerCorner = Instance.new("UICorner", header)
             headerCorner.CornerRadius = UDim.new(0, 7)
-            headerCorner.Parent = header
 
             local list = Instance.new("ScrollingFrame")
             list.Name = "Messages"
             list.BackgroundTransparency = 1
             list.BorderSizePixel = 0
-            list.Position = UDim2.fromOffset(6, 32)
-            list.Size = UDim2.new(1, -12, 1, -38)
+            list.Position = UDim2.fromOffset(7, 34)
+            list.Size = UDim2.new(1, -14, 1, -82)
             list.ScrollBarThickness = 3
             list.ScrollBarImageColor3 = COLORS.accent
             list.CanvasSize = UDim2.new()
@@ -1018,12 +1028,92 @@ local function buildFourth(ctx)
             list.ScrollingDirection = Enum.ScrollingDirection.Y
             list.ZIndex = 801
             list.Parent = panel
-            local layout = Instance.new("UIListLayout")
+            local layout = Instance.new("UIListLayout", list)
             layout.Padding = UDim.new(0, 3)
             layout.SortOrder = Enum.SortOrder.LayoutOrder
-            layout.Parent = list
 
-            local function redraw()
+            local compose = Instance.new("Frame", panel)
+            compose.Name = "Compose"
+            compose.BackgroundColor3 = Color3.fromRGB(16, 20, 27)
+            compose.BorderSizePixel = 0
+            compose.Position = UDim2.new(0, 7, 1, -42)
+            compose.Size = UDim2.new(1, -14, 0, 34)
+            compose.ZIndex = 802
+            local composeCorner = Instance.new("UICorner", compose)
+            composeCorner.CornerRadius = UDim.new(0, 5)
+
+            local input = Instance.new("TextBox", compose)
+            input.Name = "MessageInput"
+            input.BackgroundTransparency = 1
+            input.Position = UDim2.fromOffset(7, 0)
+            input.Size = UDim2.new(1, -68, 1, 0)
+            input.Font = Enum.Font.Gotham
+            input.TextSize = 11
+            input.TextColor3 = COLORS.text
+            input.PlaceholderColor3 = COLORS.muted
+            input.PlaceholderText = "Write a message..."
+            input.Text = ""
+            input.ClearTextOnFocus = false
+            input.TextXAlignment = Enum.TextXAlignment.Left
+            input.ZIndex = 803
+
+            local send = Instance.new("TextButton", compose)
+            send.Name = "Send"
+            send.AnchorPoint = Vector2.new(1, 0.5)
+            send.Position = UDim2.new(1, -4, 0.5, 0)
+            send.Size = UDim2.fromOffset(54, 26)
+            send.BackgroundColor3 = COLORS.accent
+            send.BorderSizePixel = 0
+            send.Font = Enum.Font.GothamBold
+            send.Text = "SEND"
+            send.TextSize = 10
+            send.TextColor3 = Color3.fromRGB(8, 13, 10)
+            send.ZIndex = 804
+            local sendCorner = Instance.new("UICorner", send)
+            sendCorner.CornerRadius = UDim.new(0, 4)
+
+            local modeButton = Instance.new("TextButton", panel)
+            modeButton.Name = "ChatMode"
+            modeButton.Position = UDim2.fromOffset(8, 29)
+            modeButton.Size = UDim2.fromOffset(112, 22)
+            modeButton.BackgroundColor3 = Color3.fromRGB(22, 29, 36)
+            modeButton.BorderSizePixel = 0
+            modeButton.Font = Enum.Font.GothamBold
+            modeButton.Text = "GLOBAL  ▼"
+            modeButton.TextSize = 9
+            modeButton.TextColor3 = COLORS.text
+            modeButton.ZIndex = 805
+            local modeCorner = Instance.new("UICorner", modeButton)
+            modeCorner.CornerRadius = UDim.new(0, 4)
+
+            local targetInput = Instance.new("TextBox", panel)
+            targetInput.Name = "WhisperTarget"
+            targetInput.Position = UDim2.fromOffset(126, 29)
+            targetInput.Size = UDim2.new(1, -134, 0, 22)
+            targetInput.BackgroundColor3 = Color3.fromRGB(22, 29, 36)
+            targetInput.BorderSizePixel = 0
+            targetInput.Font = Enum.Font.Gotham
+            targetInput.TextSize = 9
+            targetInput.TextColor3 = COLORS.text
+            targetInput.PlaceholderColor3 = COLORS.muted
+            targetInput.PlaceholderText = "Friend username (for Whisper)"
+            targetInput.Text = ""
+            targetInput.ClearTextOnFocus = false
+            targetInput.ZIndex = 805
+            local targetCorner = Instance.new("UICorner", targetInput)
+            targetCorner.CornerRadius = UDim.new(0, 4)
+            targetInput.Visible = false
+
+            local function addMessage(name, message, isSystem, channelName)
+                if type(message) ~= "string" or message == "" then return end
+                history[#history + 1] = {
+                    name = tostring(name or "System"):sub(1, 40),
+                    text = message:sub(1, 400),
+                    system = isSystem == true,
+                    channel = tostring(channelName or "GLOBAL"):upper():sub(1, 14),
+                }
+                while #history > limit do table.remove(history, 1) end
+                if not enabled then return end
                 for _, child in ipairs(list:GetChildren()) do
                     if child:IsA("TextLabel") then child:Destroy() end
                 end
@@ -1035,12 +1125,12 @@ local function buildFourth(ctx)
                     line.Size = UDim2.new(1, -4, 0, 0)
                     line.AutomaticSize = Enum.AutomaticSize.Y
                     line.Font = Enum.Font.Gotham
-                    line.TextSize = 11
+                    line.TextSize = 10
                     line.TextWrapped = true
                     line.TextXAlignment = Enum.TextXAlignment.Left
                     line.TextYAlignment = Enum.TextYAlignment.Top
                     line.TextColor3 = entry.system and COLORS.muted or COLORS.text
-                    line.Text = entry.name .. ": " .. entry.text
+                    line.Text = "[" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
                     line.ZIndex = 802
                     line.Parent = list
                 end
@@ -1049,12 +1139,74 @@ local function buildFourth(ctx)
                 end)
             end
 
-            local function addMessage(name, message, isSystem)
-                if type(message) ~= "string" or message == "" then return end
-                history[#history + 1] = { name = tostring(name or "System"):sub(1, 40), text = message:sub(1, 400), system = isSystem == true }
-                while #history > limit do table.remove(history, 1) end
-                if enabled then redraw() end
+            local function redraw()
+                for _, child in ipairs(list:GetChildren()) do
+                    if child:IsA("TextLabel") then child:Destroy() end
+                end
+                local saved = history
+                history = {}
+                for _, entry in ipairs(saved) do addMessage(entry.name, entry.text, entry.system, entry.channel) end
+                history = saved
             end
+
+            local function setMode()
+                modeButton.Text = string.upper(selectedMode) .. "  ▼"
+                targetInput.Visible = selectedMode == "Whisper"
+                if selectedMode == "Whisper" then
+                    header.Text = "  DYSERREALM  /  FRIEND WHISPER"
+                else
+                    header.Text = "  DYSERREALM  /  " .. string.upper(selectedMode) .. " CHAT"
+                end
+            end
+            modeButton.MouseButton1Click:Connect(function()
+                if selectedMode == "Global" then selectedMode = "Team"
+                elseif selectedMode == "Team" then selectedMode = "Whisper"
+                else selectedMode = "Global" end
+                setMode()
+            end)
+
+            local function getChannel()
+                local channels = TextChatService:FindFirstChild("TextChannels")
+                if not channels then return nil, "TextChannels is unavailable." end
+                if selectedMode == "Global" then
+                    return channels:FindFirstChild("RBXGeneral"), "Global chat is unavailable."
+                elseif selectedMode == "Team" then
+                    return channels:FindFirstChild("RBXTeam"), "Team chat is unavailable."
+                else
+                    local username = targetInput.Text:match("^%s*(.-)%s*$")
+                    if username == "" then return nil, "Enter your friend's Roblox username first." end
+                    local ok, userId = pcall(function() return Players:GetUserIdFromNameAsync(username) end)
+                    if not ok or not userId then return nil, "Could not find that username." end
+                    local whisper = channels:FindFirstChild("RBXWhisper:" .. tostring(userId))
+                    if not whisper then return nil, "Whisper channel is not available in this experience." end
+                    return whisper, nil
+                end
+            end
+
+            local function sendMessage()
+                if busy then return end
+                local text = input.Text:match("^%s*(.-)%s*$")
+                if text == "" then return end
+                local channel, reason = getChannel()
+                if not channel or not channel:IsA("TextChannel") then
+                    addMessage("CHAT", reason or "Selected channel is unavailable.", true, selectedMode)
+                    return
+                end
+                busy = true
+                send.Text = "..."
+                local ok, err = pcall(function() channel:SendAsync(text) end)
+                busy = false
+                send.Text = "SEND"
+                if ok then
+                    input.Text = ""
+                else
+                    addMessage("CHAT", "Message could not be sent: " .. tostring(err), true, selectedMode)
+                end
+            end
+            send.MouseButton1Click:Connect(sendMessage)
+            input.FocusLost:Connect(function(enterPressed)
+                if enterPressed then sendMessage() end
+            end)
 
             local messageConnection
             pcall(function()
@@ -1062,33 +1214,35 @@ local function buildFourth(ctx)
                     if not message then return end
                     local source = message.TextSource
                     local player = source and Players:GetPlayerByUserId(source.UserId)
-                    local name = player and (player.DisplayName ~= player.Name and (player.DisplayName .. " (@" .. player.Name .. ")") or player.Name) or "System"
-                    addMessage(name, message.Text, source == nil)
+                    local name = player and (player.DisplayName ~= player.Name and (player.DisplayName .. " ( @" .. player.Name .. " )") or player.Name) or "System"
+                    local channelName = "GLOBAL"
+                    pcall(function()
+                        if message.TextChannel then channelName = message.TextChannel.Name:gsub("RBX", "") end
+                    end)
+                    addMessage(name, message.Text, source == nil, channelName)
                 end)
             end)
 
             local function positionPanel()
                 if not panel.Parent then return end
-                local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-                local target
-                for _, item in ipairs(screen:GetDescendants()) do
-                    if item:IsA("GuiObject") and item ~= panel and item.Visible and item.Name == "MenuWindow" then target = item; break end
-                end
-                if target then
-                    local width = math.clamp(target.AbsoluteSize.X, 260, 420)
-                    local x = math.clamp(target.AbsolutePosition.X, 8, math.max(8, viewport.X - width - 8))
-                    local y = target.AbsolutePosition.Y + target.AbsoluteSize.Y + 8
-                    if y + 188 > viewport.Y - 8 then y = math.max(8, target.AbsolutePosition.Y - 196) end
-                    panel.Position = UDim2.fromOffset(x, y)
-                    panel.Size = UDim2.fromOffset(width, 188)
-                else
-                    panel.Position = UDim2.new(0, 18, 1, -204)
-                end
+                local camera = workspace.CurrentCamera
+                local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
+                local w, h, margin = math.min(350, viewport.X - 16), 260, 8
+                local positions = {
+                    UDim2.fromOffset(margin, margin),
+                    UDim2.new(1, -margin, 0, margin),
+                    UDim2.new(0, margin, 1, -margin),
+                    UDim2.new(1, -margin, 1, -margin),
+                }
+                local anchors = {
+                    Vector2.new(0, 0), Vector2.new(1, 0),
+                    Vector2.new(0, 1), Vector2.new(1, 1),
+                }
+                panel.Size = UDim2.fromOffset(w, math.min(h, viewport.Y - 16))
+                panel.AnchorPoint = anchors[cornerIndex]
+                panel.Position = positions[cornerIndex]
             end
 
-            local positionConnection = RunService.RenderStepped:Connect(function()
-                if enabled then positionPanel() end
-            end)
             Settings:AddSection("Server Chat")
             Settings:AddToggle({ Text = "Show Server Chat Panel", Default = false, Callback = function(on)
                 enabled = on == true
@@ -1096,14 +1250,16 @@ local function buildFourth(ctx)
                 if enabled then
                     positionPanel()
                     redraw()
-                    if #history == 0 then addMessage("DYSERREALM", "Server chat messages will appear here.", true) end
+                    if #history == 0 then addMessage("DYSERREALM", "Choose a chat type and write a message below.", true, "INFO") end
                 end
             end })
+            Settings:AddDropdown({ Text = "Chat Panel Position", Default = 4,
+                Options = { "Top Left", "Top Right", "Bottom Left", "Bottom Right" },
+                Callback = function(i) cornerIndex = math.clamp(tonumber(i) or 4, 1, 4); positionPanel() end })
 
             local function cleanupChat()
                 if messageConnection then messageConnection:Disconnect(); messageConnection = nil end
-                if positionConnection then positionConnection:Disconnect(); positionConnection = nil end
-                if panel then panel:Destroy() end
+                if chatGui then chatGui:Destroy(); chatGui = nil end
             end
             screen.Destroying:Connect(cleanupChat)
             ctx.addCleanup(cleanupChat)
