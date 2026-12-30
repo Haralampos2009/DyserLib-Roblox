@@ -956,6 +956,160 @@ local function buildFourth(ctx)
         end
     end
 
+    -- Settings > Server Chat: a compact live panel below the menu.
+    -- Only messages Roblox TextChatService delivers to this client are displayed.
+    do
+        local Settings = Nav and Nav.settingsTab
+        local screen = Second.UI and Second.UI.screenGui
+        if Settings and screen then
+            local TextChatService = game:GetService("TextChatService")
+            local Players = game:GetService("Players")
+            local RunService = game:GetService("RunService")
+            local UI = Second.UI
+            local COLORS = UI.COLORS
+            local history, enabled = {}, false
+            local limit = 60
+
+            local panel = Instance.new("Frame")
+            panel.Name = "DyserServerChatPanel"
+            panel.Visible = false
+            panel.Size = UDim2.fromOffset(330, 188)
+            panel.BackgroundColor3 = Color3.fromRGB(9, 12, 16)
+            panel.BackgroundTransparency = 0.08
+            panel.BorderSizePixel = 0
+            panel.ZIndex = 800
+            panel.Parent = screen
+            local panelCorner = Instance.new("UICorner")
+            panelCorner.CornerRadius = UDim.new(0, 7)
+            panelCorner.Parent = panel
+            local panelStroke = Instance.new("UIStroke")
+            panelStroke.Color = COLORS.line
+            panelStroke.Thickness = 1
+            panelStroke.Transparency = 0.18
+            panelStroke.Parent = panel
+
+            local header = Instance.new("TextLabel")
+            header.Name = "Header"
+            header.BackgroundColor3 = Color3.fromRGB(16, 20, 27)
+            header.BackgroundTransparency = 0.05
+            header.BorderSizePixel = 0
+            header.Size = UDim2.new(1, 0, 0, 27)
+            header.Font = Enum.Font.GothamBold
+            header.Text = "  SERVER CHAT"
+            header.TextColor3 = COLORS.accent
+            header.TextSize = 11
+            header.TextXAlignment = Enum.TextXAlignment.Left
+            header.ZIndex = 801
+            header.Parent = panel
+            local headerCorner = Instance.new("UICorner")
+            headerCorner.CornerRadius = UDim.new(0, 7)
+            headerCorner.Parent = header
+
+            local list = Instance.new("ScrollingFrame")
+            list.Name = "Messages"
+            list.BackgroundTransparency = 1
+            list.BorderSizePixel = 0
+            list.Position = UDim2.fromOffset(6, 32)
+            list.Size = UDim2.new(1, -12, 1, -38)
+            list.ScrollBarThickness = 3
+            list.ScrollBarImageColor3 = COLORS.accent
+            list.CanvasSize = UDim2.new()
+            list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            list.ScrollingDirection = Enum.ScrollingDirection.Y
+            list.ZIndex = 801
+            list.Parent = panel
+            local layout = Instance.new("UIListLayout")
+            layout.Padding = UDim.new(0, 3)
+            layout.SortOrder = Enum.SortOrder.LayoutOrder
+            layout.Parent = list
+
+            local function redraw()
+                for _, child in ipairs(list:GetChildren()) do
+                    if child:IsA("TextLabel") then child:Destroy() end
+                end
+                for i, entry in ipairs(history) do
+                    local line = Instance.new("TextLabel")
+                    line.Name = "ChatLine"
+                    line.LayoutOrder = i
+                    line.BackgroundTransparency = 1
+                    line.Size = UDim2.new(1, -4, 0, 0)
+                    line.AutomaticSize = Enum.AutomaticSize.Y
+                    line.Font = Enum.Font.Gotham
+                    line.TextSize = 11
+                    line.TextWrapped = true
+                    line.TextXAlignment = Enum.TextXAlignment.Left
+                    line.TextYAlignment = Enum.TextYAlignment.Top
+                    line.TextColor3 = entry.system and COLORS.muted or COLORS.text
+                    line.Text = entry.name .. ": " .. entry.text
+                    line.ZIndex = 802
+                    line.Parent = list
+                end
+                task.defer(function()
+                    if list.Parent then list.CanvasPosition = Vector2.new(0, math.max(0, layout.AbsoluteContentSize.Y)) end
+                end)
+            end
+
+            local function addMessage(name, message, isSystem)
+                if type(message) ~= "string" or message == "" then return end
+                history[#history + 1] = { name = tostring(name or "System"):sub(1, 40), text = message:sub(1, 400), system = isSystem == true }
+                while #history > limit do table.remove(history, 1) end
+                if enabled then redraw() end
+            end
+
+            local messageConnection
+            pcall(function()
+                messageConnection = TextChatService.MessageReceived:Connect(function(message)
+                    if not message then return end
+                    local source = message.TextSource
+                    local player = source and Players:GetPlayerByUserId(source.UserId)
+                    local name = player and (player.DisplayName ~= player.Name and (player.DisplayName .. " (@" .. player.Name .. ")") or player.Name) or "System"
+                    addMessage(name, message.Text, source == nil)
+                end)
+            end)
+
+            local function positionPanel()
+                if not panel.Parent then return end
+                local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+                local target
+                for _, item in ipairs(screen:GetDescendants()) do
+                    if item:IsA("GuiObject") and item ~= panel and item.Visible and item.Name == "MenuWindow" then target = item; break end
+                end
+                if target then
+                    local width = math.clamp(target.AbsoluteSize.X, 260, 420)
+                    local x = math.clamp(target.AbsolutePosition.X, 8, math.max(8, viewport.X - width - 8))
+                    local y = target.AbsolutePosition.Y + target.AbsoluteSize.Y + 8
+                    if y + 188 > viewport.Y - 8 then y = math.max(8, target.AbsolutePosition.Y - 196) end
+                    panel.Position = UDim2.fromOffset(x, y)
+                    panel.Size = UDim2.fromOffset(width, 188)
+                else
+                    panel.Position = UDim2.new(0, 18, 1, -204)
+                end
+            end
+
+            local positionConnection = RunService.RenderStepped:Connect(function()
+                if enabled then positionPanel() end
+            end)
+            Settings:AddSection("Server Chat")
+            Settings:AddToggle({ Text = "Show Server Chat Panel", Default = false, Callback = function(on)
+                enabled = on == true
+                panel.Visible = enabled
+                if enabled then
+                    positionPanel()
+                    redraw()
+                    if #history == 0 then addMessage("DYSERREALM", "Server chat messages will appear here.", true) end
+                end
+            end })
+
+            local function cleanupChat()
+                if messageConnection then messageConnection:Disconnect(); messageConnection = nil end
+                if positionConnection then positionConnection:Disconnect(); positionConnection = nil end
+                if panel then panel:Destroy() end
+            end
+            screen.Destroying:Connect(cleanupChat)
+            ctx.addCleanup(cleanupChat)
+        end
+    end
+
     -- ── Player window (bottom-left corner of the screen) ───────────────────
     -- A small window where you type a nickname and see information about that player. It is part of the menu: it is OFF until
     -- you switch it on in Settings > Player Window, and it closes together with the menu (and comes back when the menu opens
