@@ -1015,6 +1015,24 @@ local function buildFourth(ctx)
             local headerCorner = Instance.new("UICorner", header)
             headerCorner.CornerRadius = UDim.new(0, 7)
 
+            local minimized = false
+            local savedPanelSize = panel.Size
+            local minimizeButton = Instance.new("TextButton")
+            minimizeButton.Name = "Minimize"
+            minimizeButton.AnchorPoint = Vector2.new(1, 0.5)
+            minimizeButton.Position = UDim2.new(1, -5, 0.5, 0)
+            minimizeButton.Size = UDim2.fromOffset(22, 19)
+            minimizeButton.BackgroundColor3 = Color3.fromRGB(30, 39, 47)
+            minimizeButton.BorderSizePixel = 0
+            minimizeButton.Font = Enum.Font.GothamBold
+            minimizeButton.Text = "—"
+            minimizeButton.TextSize = 12
+            minimizeButton.TextColor3 = COLORS.text
+            minimizeButton.ZIndex = 810
+            minimizeButton.Parent = header
+            local minimizeCorner = Instance.new("UICorner", minimizeButton)
+            minimizeCorner.CornerRadius = UDim.new(0, 3)
+
             local list = Instance.new("ScrollingFrame")
             list.Name = "Messages"
             list.BackgroundTransparency = 1
@@ -1142,18 +1160,47 @@ local function buildFourth(ctx)
             redraw = function()
                 local wasAtBottom = list.CanvasPosition.Y >= math.max(0, list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y - 24)
                 for _, child in ipairs(list:GetChildren()) do
-                    if child:IsA("TextLabel") then child:Destroy() end
+                    if child:IsA("Frame") or child:IsA("TextLabel") then child:Destroy() end
                 end
                 local shown = 0
                 for _, entry in ipairs(history) do
                     local category = channelCategory(entry.channel)
                     if selectedMode == "All" or category == selectedMode then
                         shown = shown + 1
+                        local row = Instance.new("Frame")
+                        row.Name = "ChatMessageRow"
+                        row.LayoutOrder = shown
+                        row.BackgroundColor3 = Color3.fromRGB(17, 22, 29)
+                        row.BackgroundTransparency = 0.18
+                        row.BorderSizePixel = 0
+                        row.Size = UDim2.new(1, -4, 0, 0)
+                        row.AutomaticSize = Enum.AutomaticSize.Y
+                        row.ZIndex = 802
+                        row.Parent = list
+                        local rowCorner = Instance.new("UICorner", row)
+                        rowCorner.CornerRadius = UDim.new(0, 4)
+
+                        local copy = Instance.new("TextButton")
+                        copy.Name = "CopyMessage"
+                        copy.AnchorPoint = Vector2.new(1, 0)
+                        copy.Position = UDim2.new(1, -4, 0, 4)
+                        copy.Size = UDim2.fromOffset(42, 19)
+                        copy.BackgroundColor3 = Color3.fromRGB(28, 38, 45)
+                        copy.BorderSizePixel = 0
+                        copy.Font = Enum.Font.GothamBold
+                        copy.Text = "COPY"
+                        copy.TextSize = 8
+                        copy.TextColor3 = COLORS.accent
+                        copy.ZIndex = 804
+                        copy.Parent = row
+                        local copyCorner = Instance.new("UICorner", copy)
+                        copyCorner.CornerRadius = UDim.new(0, 3)
+
                         local line = Instance.new("TextLabel")
-                        line.Name = "ChatLine"
-                        line.LayoutOrder = shown
+                        line.Name = "MessageText"
                         line.BackgroundTransparency = 1
-                        line.Size = UDim2.new(1, -4, 0, 0)
+                        line.Position = UDim2.fromOffset(6, 4)
+                        line.Size = UDim2.new(1, -58, 0, 0)
                         line.AutomaticSize = Enum.AutomaticSize.Y
                         line.Font = Enum.Font.Gotham
                         line.TextSize = 10
@@ -1162,8 +1209,30 @@ local function buildFourth(ctx)
                         line.TextYAlignment = Enum.TextYAlignment.Top
                         line.TextColor3 = entry.system and COLORS.muted or COLORS.text
                         line.Text = "[" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
-                        line.ZIndex = 802
-                        line.Parent = list
+                        line.ZIndex = 803
+                        line.Parent = row
+                        row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                            if line.Parent then row.Size = UDim2.new(1, -4, 0, math.max(27, line.AbsoluteSize.Y + 8)) end
+                        end)
+                        task.defer(function()
+                            if row.Parent and line.Parent then
+                                row.Size = UDim2.new(1, -4, 0, math.max(27, line.AbsoluteSize.Y + 8))
+                            end
+                        end)
+                        copy.MouseButton1Click:Connect(function()
+                            local copyText = "[" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
+                            local copied = false
+                            pcall(function()
+                                if type(setclipboard) == "function" then setclipboard(copyText); copied = true end
+                            end)
+                            if copied then
+                                copy.Text = "COPIED"
+                                task.delay(1, function() if copy.Parent then copy.Text = "COPY" end end)
+                            else
+                                copy.Text = "N/A"
+                                task.delay(1, function() if copy.Parent then copy.Text = "COPY" end end)
+                            end
+                        end)
                     end
                 end
                 task.defer(function()
@@ -1268,10 +1337,66 @@ local function buildFourth(ctx)
                     Vector2.new(0, 0), Vector2.new(1, 0),
                     Vector2.new(0, 1), Vector2.new(1, 1),
                 }
-                panel.Size = UDim2.fromOffset(w, math.min(h, viewport.Y - 16))
+                panel.Size = UDim2.fromOffset(w, minimized and 28 or math.min(h, viewport.Y - 16))
                 panel.AnchorPoint = anchors[cornerIndex]
                 panel.Position = positions[cornerIndex]
             end
+
+            -- Smart panel behavior: drag from the title bar, snap to the nearest screen corner,
+            -- and minimize to a compact title strip without closing the chat.
+            local dragging, dragStart, dragOrigin = false, nil, nil
+            local dragInputConnection, dragMoveConnection, dragEndConnection
+            local function snapPanel()
+                local camera = workspace.CurrentCamera
+                local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
+                local center = panel.AbsolutePosition + panel.AbsoluteSize / 2
+                local right = center.X >= viewport.X / 2
+                local bottom = center.Y >= viewport.Y / 2
+                cornerIndex = bottom and (right and 4 or 3) or (right and 2 or 1)
+                positionPanel()
+            end
+            local headerBeginConnection = header.InputBegan:Connect(function(inputObject)
+                if inputObject.UserInputType == Enum.UserInputType.MouseButton1 or inputObject.UserInputType == Enum.UserInputType.Touch then
+                    dragging = true
+                    dragStart = inputObject.Position
+                    dragOrigin = panel.Position
+                end
+            end)
+            local globalMoveConnection = UserInputService.InputChanged:Connect(function(inputObject)
+                if dragging and (inputObject.UserInputType == Enum.UserInputType.MouseMovement or inputObject.UserInputType == Enum.UserInputType.Touch) then
+                    local delta = inputObject.Position - dragStart
+                    panel.AnchorPoint = Vector2.new(0, 0)
+                    panel.Position = UDim2.fromOffset(
+                        math.clamp(dragOrigin.X.Offset + delta.X, 0, math.max(0, (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1280) - panel.AbsoluteSize.X)),
+                        math.clamp(dragOrigin.Y.Offset + delta.Y, 0, math.max(0, (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.Y or 720) - panel.AbsoluteSize.Y))
+                    )
+                end
+            end)
+            local globalEndConnection = UserInputService.InputEnded:Connect(function(inputObject)
+                if dragging and (inputObject.UserInputType == Enum.UserInputType.MouseButton1 or inputObject.UserInputType == Enum.UserInputType.Touch) then
+                    dragging = false
+                    snapPanel()
+                end
+            end)
+            minimizeButton.MouseButton1Click:Connect(function()
+                minimized = not minimized
+                if minimized then
+                    savedPanelSize = panel.Size
+                    list.Visible = false
+                    tabHolder.Visible = false
+                    targetInput.Visible = false
+                    compose.Visible = false
+                    panel.Size = UDim2.new(savedPanelSize.X.Scale, savedPanelSize.X.Offset, 0, 28)
+                    minimizeButton.Text = "+"
+                else
+                    panel.Size = savedPanelSize
+                    list.Visible = true
+                    tabHolder.Visible = true
+                    targetInput.Visible = selectedMode == "Whisper"
+                    compose.Visible = true
+                    minimizeButton.Text = "—"
+                end
+            end)
 
             Settings:AddSection("Server Chat")
             Settings:AddToggle({ Text = "Show Server Chat Panel", Default = false, Callback = function(on)
@@ -1289,6 +1414,9 @@ local function buildFourth(ctx)
 
             local function cleanupChat()
                 if messageConnection then messageConnection:Disconnect(); messageConnection = nil end
+                if headerBeginConnection then headerBeginConnection:Disconnect(); headerBeginConnection = nil end
+                if globalMoveConnection then globalMoveConnection:Disconnect(); globalMoveConnection = nil end
+                if globalEndConnection then globalEndConnection:Disconnect(); globalEndConnection = nil end
                 if chatGui then chatGui:Destroy(); chatGui = nil end
             end
             screen.Destroying:Connect(cleanupChat)
