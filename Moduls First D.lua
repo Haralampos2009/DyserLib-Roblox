@@ -1730,9 +1730,253 @@ local function addDropdown(txt, opts, startIdx, cb)
     btn.MouseButton1Click:Connect(function() playsfx("click"); setExpanded(not expanded) end)
 end
 
+-- ===================== NEW YEAR THEME (Themes > New Year) =====================
+-- Festive colors, a blinking garland around the window, falling snow, a countdown to New Year and fireworks.
+-- Everything is drawn with Frames (no extra assets). Kept in Nav.ny and wrapped in a function to save local registers.
+Nav.ny = { on = false }
+;(function()
+    local NY = Nav.ny
+    local BULBS = {
+        Color3.fromRGB(255, 70, 80), Color3.fromRGB(255, 205, 70), Color3.fromRGB(70, 230, 120),
+        Color3.fromRGB(80, 170, 255), Color3.fromRGB(220, 110, 255),
+    }
+    local WIRE = Color3.fromRGB(28, 70, 45)
+
+    local function frame(parent, w, h, color, z)
+        local f = Instance.new("Frame")
+        f.AnchorPoint = Vector2.new(.5, .5)
+        f.Size = UDim2.fromOffset(w, h)
+        f.BackgroundColor3 = color
+        f.BorderSizePixel = 0
+        f.Active = false
+        f.ZIndex = z
+        f.Parent = parent
+        return f
+    end
+
+    -- ---------- garland ----------
+    local function buildGarland(root)
+        NY.bulbs = {}
+        -- one edge of the window: a wire and a row of bulbs on it (positions are relative, so it follows the window size)
+        local function edge(count, posAt, horizontal)
+            local group = Instance.new("Frame")
+            group.BackgroundTransparency = 1
+            group.Size = UDim2.fromScale(1, 1)
+            group.ZIndex = 12
+            group.Parent = root
+            local wire = frame(group, 0, 0, WIRE, 12)
+            wire.Position = posAt(.5)
+            wire.Size = horizontal and UDim2.new(1, 0, 0, 2) or UDim2.new(0, 2, 1, 0)
+            for i = 1, count do
+                local color = BULBS[(#NY.bulbs % #BULBS) + 1]
+                local glow = frame(group, 18, 18, color, 13)
+                glow.Position = posAt((i - .5) / count)
+                corner(glow, 9)
+                local bulb = frame(group, 8, 10, color, 14)
+                bulb.Position = glow.Position
+                corner(bulb, 5)
+                table.insert(NY.bulbs, { bulb = bulb, glow = glow, color = color })
+            end
+            return group
+        end
+        edge(24, function(t) return UDim2.new(t, 0, 0, 0) end, true)
+        NY.right = edge(18, function(t) return UDim2.new(1, 0, t, 0) end, false)
+        edge(24, function(t) return UDim2.new(1 - t, 0, 1, 0) end, true)
+        NY.left = edge(18, function(t) return UDim2.new(0, 0, 1 - t, 0) end, false)
+    end
+
+    local function blink(step)
+        local mode = math.floor(step / 24) % 3   -- the pattern changes every few seconds
+        for i, b in ipairs(NY.bulbs) do
+            local lit
+            if mode == 0 then lit = (i + step) % 2 == 0          -- every other bulb
+            elseif mode == 1 then lit = (i - step) % 5 < 2       -- running light
+            else lit = step % 4 < 3 end                          -- all together
+            b.bulb.BackgroundColor3 = lit and b.color or scaledC(b.color, .35)
+            b.glow.BackgroundTransparency = lit and .7 or 1
+        end
+    end
+
+    -- ---------- falling snow ----------
+    local function buildSnow(layer)
+        NY.flakes = {}
+        for i = 1, 55 do
+            local size = math.random(2, 5)
+            local f = frame(layer, size, size, Color3.fromRGB(240, 248, 255), 90)
+            f.BackgroundTransparency = .25 + math.random() * .45
+            corner(f, 5)
+            NY.flakes[i] = {
+                frame = f, x = math.random(), y = math.random(),
+                speed = .03 + size * .012, sway = .006 + math.random() * .012, phase = math.random() * 6.28,
+            }
+        end
+    end
+
+    -- ---------- fireworks ----------
+    local function burst(layer)
+        local color = BULBS[math.random(#BULBS)]
+        local x, y = .15 + math.random() * .7, .12 + math.random() * .45
+        local radius = math.random(60, 110)
+        for i = 1, 30 do
+            local angle = (i / 30) * math.pi * 2
+            local reach = radius * (.6 + math.random() * .4)
+            local p = frame(layer, 5, 5, color, 95)
+            p.Position = UDim2.fromScale(x, y)
+            corner(p, 3)
+            local tween = TweenService:Create(p, TweenInfo.new(.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Position = UDim2.new(x, math.cos(angle) * reach, y, math.sin(angle) * reach + 18),
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(2, 2),
+            })
+            tween.Completed:Connect(function() p:Destroy() end)
+            tween:Play()
+        end
+    end
+
+    NY.fireworks = function()
+        if not NY.on then
+            AddLog("Turn on New Year Theme first", COLORS.accent)
+            return
+        end
+        task.spawn(function()
+            for _ = 1, 7 do
+                if not NY.on or not NY.layer then return end
+                burst(NY.layer)
+                playsfx("open")
+                task.wait(.35)
+            end
+        end)
+    end
+
+    -- ---------- countdown (uses the player's local clock) ----------
+    local function countdownText()
+        local t = os.date("*t")
+        if t.month == 1 and t.day <= 7 then
+            return "🎉 Happy New Year " .. t.year .. "! 🎉", t.year
+        end
+        local leap = t.year % 4 == 0 and (t.year % 100 ~= 0 or t.year % 400 == 0)
+        local left = ((leap and 366 or 365) - t.yday + 1) * 86400 - (t.hour * 3600 + t.min * 60 + t.sec)
+        return string.format("🎄 New Year %d in %dd %02d:%02d:%02d ⛄", t.year + 1,
+            math.floor(left / 86400), math.floor(left / 3600) % 24, math.floor(left / 60) % 60, left % 60), t.year
+    end
+
+    local function build()
+        local root = Instance.new("Frame")
+        root.Name = "NewYearDecor"
+        root.BackgroundTransparency = 1
+        root.Size = UDim2.fromScale(1, 1)
+        root.ZIndex = 80
+        root.Parent = window
+        NY.root = root
+
+        local layer = Instance.new("Frame")   -- snow and fireworks: clipped to the window, clicks go through
+        layer.BackgroundTransparency = 1
+        layer.Position = UDim2.fromOffset(0, SIZES.topBar)
+        layer.Size = UDim2.new(1, 0, 1, -SIZES.topBar)
+        layer.ClipsDescendants = true
+        layer.Active = false
+        layer.ZIndex = 80
+        layer.Parent = root
+        NY.layer = layer
+
+        buildSnow(layer)
+        buildGarland(root)
+
+        local pill = frame(root, 300, 28, Color3.fromRGB(120, 20, 34), 20)
+        pill.AnchorPoint = Vector2.new(.5, 0)
+        pill.Position = UDim2.new(.5, 0, 1, 14)
+        corner(pill, 14)
+        stroke(pill, Color3.fromRGB(255, 205, 90), 1.5, .1)
+        local text = Instance.new("TextLabel")
+        text.BackgroundTransparency = 1
+        text.Size = UDim2.fromScale(1, 1)
+        text.Font = Enum.Font.GothamBold
+        text.TextSize = 13
+        text.TextColor3 = Color3.fromRGB(255, 236, 190)
+        text.ZIndex = 21
+        text.Text = countdownText()
+        text.Parent = pill
+
+        local step, blinkTime, clockTime = 0, 0, 0
+        local _, lastYear = countdownText()
+        NY.connection = RunService.RenderStepped:Connect(function(dt)
+            if not screenGui.Enabled or not window.Visible then return end
+            dt = math.min(dt, .1)
+            for _, s in ipairs(NY.flakes) do
+                s.y = s.y + s.speed * dt * 2
+                s.phase = s.phase + dt
+                if s.y > 1.02 then s.y, s.x = -.02, math.random() end
+                s.frame.Position = UDim2.fromScale(s.x + math.sin(s.phase) * s.sway, s.y)
+            end
+            blinkTime = blinkTime + dt
+            if blinkTime >= .3 then
+                blinkTime, step = 0, step + 1
+                blink(step)
+                local tall = window.AbsoluteSize.Y > 120   -- hide the side garlands when the menu is minimized
+                NY.left.Visible, NY.right.Visible = tall, tall
+                layer.Visible = tall
+            end
+            clockTime = clockTime + dt
+            if clockTime >= .5 then
+                clockTime = 0
+                local value, year = countdownText()
+                text.Text = value
+                if year ~= lastYear then   -- midnight has just passed
+                    lastYear = year
+                    NY.fireworks()
+                end
+            end
+        end)
+        table.insert(scriptConnections, NY.connection)
+    end
+
+    local function applyColors(c)
+        setWindowBackground(c.windowBg)
+        setPanel(c.panel)
+        setPanel2(c.panel2)
+        setScrollbarColor(c.scrollbar)
+        setTextColor(c.text)
+        ui.savedAccentColor = c.accent
+        if not ui.rainbow then setAccent(c.accent) end
+    end
+
+    NY.set = function(on)
+        on = on == true
+        if on == NY.on then return end   -- the toggle reports "false" while the page is being built
+        NY.on = on
+        if on then
+            NY.before = {
+                windowBg = COLORS.windowBg, panel = COLORS.panel, panel2 = COLORS.panel2,
+                scrollbar = COLORS.scrollbar, text = COLORS.text,
+                accent = ui.savedAccentColor or COLORS.accent, snow = menuSnowEnabled,
+            }
+            applyColors({
+                windowBg = Color3.fromRGB(8, 14, 30), panel = Color3.fromRGB(12, 22, 42),
+                panel2 = Color3.fromRGB(58, 12, 24), scrollbar = Color3.fromRGB(220, 175, 80),
+                text = Color3.fromRGB(232, 240, 255), accent = Color3.fromRGB(214, 40, 58),
+            })
+            setMenuSnow(true)
+            build()
+            AddLog("🎄 Happy New Year!", COLORS.accent)
+        else
+            if NY.connection then NY.connection:Disconnect(); NY.connection = nil end
+            if NY.root then NY.root:Destroy() end
+            NY.root, NY.layer, NY.bulbs, NY.flakes = nil, nil, nil, nil
+            if NY.before then
+                applyColors(NY.before)
+                setMenuSnow(NY.before.snow)
+            end
+        end
+    end
+end)()
+
 -- ===================== TAB CONTENT =====================
 local TAB_CONTENT = {
     Themes = {
+        {"section", "New Year"},
+        {"toggle", "New Year Theme", function(v) Nav.ny.set(v) end},
+        {"button", "Launch Fireworks", function() Nav.ny.fireworks() end},
+
         {"section", "Interface Style"},
         {"button", "Bubble Theme", function() setBubbles(true) end},
         {"button", "Solid Theme", function() setBubbles(false) end},
