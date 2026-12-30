@@ -969,7 +969,7 @@ local function buildFourth(ctx)
             local history, enabled = {}, false
             -- Keep the complete session history; the ScrollingFrame provides navigation through older messages.
             local cornerIndex = 4
-            local selectedMode = "All"
+            local selectedMode = "Here"
             local whisperTarget = ""
             local busy = false
 
@@ -1196,7 +1196,7 @@ local function buildFourth(ctx)
                 tabButtons[name] = button
                 return button
             end
-            makeTab("All", 0, 58)
+            makeTab("Here", 0, 58)
             makeTab("Team", 62, 58)
             makeTab("Whisper", 124, 76)
 
@@ -1219,13 +1219,14 @@ local function buildFourth(ctx)
             targetInput.Visible = false
 
             local redraw -- forward declaration used by addMessage
-            local function addMessage(name, message, isSystem, channelName)
+            local function addMessage(name, message, isSystem, channelName, userId)
                 if type(message) ~= "string" or message == "" then return end
                 history[#history + 1] = {
                     name = tostring(name or "System"):sub(1, 40),
                     text = message:sub(1, 400),
                     system = isSystem == true,
                     channel = tostring(channelName or "GLOBAL"):upper():sub(1, 14),
+                    userId = tonumber(userId),
                 }
                 if enabled then redraw() end
             end
@@ -1234,7 +1235,7 @@ local function buildFourth(ctx)
                 local value = string.upper(tostring(channelName or ""))
                 if value:find("TEAM", 1, true) then return "Team" end
                 if value:find("WHISPER", 1, true) or value:find("PRIVATE", 1, true) then return "Whisper" end
-                return "All"
+                return "Here"
             end
 
             redraw = function()
@@ -1245,7 +1246,7 @@ local function buildFourth(ctx)
                 local shown = 0
                 for _, entry in ipairs(history) do
                     local category = channelCategory(entry.channel)
-                    if selectedMode == "All" or category == selectedMode then
+                    if selectedMode == "Here" or category == selectedMode then
                         shown = shown + 1
                         local row = Instance.new("Frame")
                         row.Name = "ChatMessageRow"
@@ -1280,11 +1281,43 @@ local function buildFourth(ctx)
                         local copyCorner = Instance.new("UICorner", copy)
                         copyCorner.CornerRadius = UDim.new(0, 3)
 
+                        local more = Instance.new("TextButton")
+                        more.Name = "MessageOptions"
+                        more.AnchorPoint = Vector2.new(1, 0)
+                        more.Position = UDim2.new(1, -49, 0, 4)
+                        more.Size = UDim2.fromOffset(19, 19)
+                        more.BackgroundColor3 = Color3.fromRGB(28, 38, 45)
+                        more.BorderSizePixel = 0
+                        more.Font = Enum.Font.GothamBold
+                        more.Text = "..."
+                        more.TextSize = 12
+                        more.TextColor3 = COLORS.text
+                        more.ZIndex = 804
+                        more.Parent = row
+                        local moreCorner = Instance.new("UICorner", more)
+                        moreCorner.CornerRadius = UDim.new(0, 3)
+                        more.MouseButton1Click:Connect(function()
+                            local target = entry.userId and Players:GetPlayerByUserId(entry.userId)
+                            if not target or target == Players.LocalPlayer then
+                                addMessage("CHAT", "Reporting is available only for another player's message.", true, "INFO")
+                                return
+                            end
+                            local GuiService = game:GetService("GuiService")
+                            local opened = false
+                            local ok = pcall(function()
+                                GuiService:OpenReportAbuseMenu(target)
+                                opened = true
+                            end)
+                            if not ok or not opened then
+                                addMessage("CHAT", "Roblox report menu is unavailable in this experience/client.", true, "INFO")
+                            end
+                        end)
+
                         local line = Instance.new("TextLabel")
                         line.Name = "MessageText"
                         line.BackgroundTransparency = 1
                         line.Position = UDim2.fromOffset(6, 4)
-                        line.Size = UDim2.new(1, -58, 0, 0)
+                        line.Size = UDim2.new(1, -82, 0, 0)
                         line.AutomaticSize = Enum.AutomaticSize.Y
                         line.Font = Enum.Font.Gotham
                         line.TextSize = 10
@@ -1345,8 +1378,8 @@ local function buildFourth(ctx)
             local function getChannel()
                 local channels = TextChatService:FindFirstChild("TextChannels")
                 if not channels then return nil, "TextChannels is unavailable." end
-                if selectedMode == "All" then
-                    return channels:FindFirstChild("RBXGeneral"), "Global chat is unavailable."
+                if selectedMode == "Here" then
+                    return channels:FindFirstChild("RBXGeneral"), "Server chat is unavailable."
                 elseif selectedMode == "Team" then
                     return channels:FindFirstChild("RBXTeam"), "Team chat is unavailable."
                 else
@@ -1396,13 +1429,13 @@ local function buildFourth(ctx)
                     pcall(function()
                         if message.TextChannel then
                             local raw = message.TextChannel.Name
-                            if raw == "RBXGeneral" then channelName = "GLOBAL"
+                            if raw == "RBXGeneral" then channelName = "HERE"
                             elseif raw == "RBXTeam" then channelName = "TEAM"
                             elseif raw:find("Whisper", 1, true) then channelName = "WHISPER"
                             else channelName = raw:gsub("^RBX", "") end
                         end
                     end)
-                    addMessage(name, message.Text, source == nil, channelName)
+                    addMessage(name, message.Text, source == nil, channelName, source and source.UserId or nil)
                 end)
             end)
 
@@ -1490,7 +1523,7 @@ local function buildFourth(ctx)
                 if enabled then
                     positionPanel()
                     redraw()
-                    if #history == 0 then addMessage("DYSERREALM", "Choose a chat type and write a message below.", true, "INFO") end
+                    if #history == 0 then addMessage("DYSERREALM", "Use HERE for this server, or GLOBAL to open Roblox’s official cross-server chat (when available).", true, "INFO") end
                 end
             end })
             Settings:AddDropdown({ Text = "Chat Panel Position", Default = 4,
