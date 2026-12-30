@@ -1219,7 +1219,55 @@ local function buildFourth(ctx)
             targetInput.Visible = false
 
             local redraw -- forward declaration used by addMessage
-            local function addMessage(name, message, isSystem, channelName, userId)
+            local function formatChatTime(timestamp)
+                local dateTime = timestamp
+                if typeof(dateTime) ~= "DateTime" then
+                    dateTime = DateTime.now()
+                end
+                local ok, value = pcall(function()
+                    return dateTime:FormatLocalTime("HH:mm", "en-us")
+                end)
+                if ok and type(value) == "string" then return value end
+                return os.date("%H:%M")
+            end
+
+            local function escapeRichText(value)
+                value = tostring(value or "")
+                value = value:gsub("&", "&amp;")
+                value = value:gsub("<", "&lt;")
+                value = value:gsub(">", "&gt;")
+                value = value:gsub('"', "&quot;")
+                return value
+            end
+
+            local function getChatNameColor(userId)
+                local player = userId and Players:GetPlayerByUserId(userId)
+                if player and player.Team then
+                    return player.Team.TeamColor.Color
+                end
+                -- Stable Roblox-like name colors for players without a team.
+                local palette = {
+                    Color3.fromRGB(255, 105, 97),
+                    Color3.fromRGB(255, 170, 64),
+                    Color3.fromRGB(255, 218, 90),
+                    Color3.fromRGB(105, 210, 125),
+                    Color3.fromRGB(75, 190, 190),
+                    Color3.fromRGB(100, 165, 255),
+                    Color3.fromRGB(175, 130, 255),
+                    Color3.fromRGB(255, 130, 205),
+                }
+                local index = (math.abs(tonumber(userId) or 0) % #palette) + 1
+                return palette[index]
+            end
+
+            local function colorToHex(color)
+                return string.format("#%02X%02X%02X",
+                    math.floor(color.R * 255 + 0.5),
+                    math.floor(color.G * 255 + 0.5),
+                    math.floor(color.B * 255 + 0.5))
+            end
+
+            local function addMessage(name, message, isSystem, channelName, userId, timestamp)
                 if type(message) ~= "string" or message == "" then return end
                 history[#history + 1] = {
                     name = tostring(name or "System"):sub(1, 40),
@@ -1227,6 +1275,7 @@ local function buildFourth(ctx)
                     system = isSystem == true,
                     channel = tostring(channelName or "GLOBAL"):upper():sub(1, 14),
                     userId = tonumber(userId),
+                    time = formatChatTime(timestamp),
                 }
                 if enabled then redraw() end
             end
@@ -1325,7 +1374,15 @@ local function buildFourth(ctx)
                         line.TextXAlignment = Enum.TextXAlignment.Left
                         line.TextYAlignment = Enum.TextYAlignment.Top
                         line.TextColor3 = entry.system and COLORS.muted or COLORS.text
-                        line.Text = "[" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
+                        line.RichText = true
+                        local safeChannel = escapeRichText(entry.channel)
+                        local safeName = escapeRichText(entry.name)
+                        local safeText = escapeRichText(entry.text)
+                        local safeTime = escapeRichText(entry.time or "--:--")
+                        local nameColor = entry.system and COLORS.muted or getChatNameColor(entry.userId)
+                        local nameHex = colorToHex(nameColor)
+                        line.Text = '<font color="#82909B">[' .. safeTime .. '] [' .. safeChannel .. ']</font> '
+                            .. '<font color="' .. nameHex .. '"><b>' .. safeName .. '</b></font>: ' .. safeText
                         line.ZIndex = 803
                         line.Parent = row
                         row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -1337,7 +1394,7 @@ local function buildFourth(ctx)
                             end
                         end)
                         copy.MouseButton1Click:Connect(function()
-                            local copyText = "[" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
+                            local copyText = "[" .. (entry.time or "--:--") .. "] [" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
                             local copied = false
                             pcall(function()
                                 if type(setclipboard) == "function" then setclipboard(copyText); copied = true end
@@ -1435,7 +1492,7 @@ local function buildFourth(ctx)
                             else channelName = raw:gsub("^RBX", "") end
                         end
                     end)
-                    addMessage(name, message.Text, source == nil, channelName, source and source.UserId or nil)
+                    addMessage(name, message.Text, source == nil, channelName, source and source.UserId or nil, message.Timestamp)
                 end)
             end)
 
