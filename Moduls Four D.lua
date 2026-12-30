@@ -995,13 +995,18 @@ local function buildFourth(ctx)
             local panelCorner = Instance.new("UICorner", panel)
             panelCorner.CornerRadius = UDim.new(0, 7)
             local panelStroke = Instance.new("UIStroke", panel)
-            panelStroke.Color = COLORS.line
-            panelStroke.Thickness = 1
-            panelStroke.Transparency = 0.18
+            panelStroke.Color = COLORS.accent
+            panelStroke.Thickness = 1.5
+            panelStroke.Transparency = 0.02
+            local panelGlow = Instance.new("UIStroke", panel)
+            panelGlow.Name = "GreenGlow"
+            panelGlow.Color = COLORS.accent
+            panelGlow.Thickness = 5
+            panelGlow.Transparency = 0.78
 
             local header = Instance.new("TextLabel")
             header.Name = "Header"
-            header.BackgroundColor3 = Color3.fromRGB(16, 20, 27)
+            header.BackgroundColor3 = Color3.fromRGB(10, 25, 18)
             header.BackgroundTransparency = 0.02
             header.BorderSizePixel = 0
             header.Size = UDim2.new(1, 0, 0, 28)
@@ -1014,6 +1019,13 @@ local function buildFourth(ctx)
             header.Parent = panel
             local headerCorner = Instance.new("UICorner", header)
             headerCorner.CornerRadius = UDim.new(0, 7)
+            local headerLine = Instance.new("Frame", header)
+            headerLine.Name = "AccentLine"
+            headerLine.BorderSizePixel = 0
+            headerLine.BackgroundColor3 = COLORS.accent
+            headerLine.Position = UDim2.new(0, 0, 1, -2)
+            headerLine.Size = UDim2.new(1, 0, 0, 2)
+            headerLine.ZIndex = 809
 
             local minimized = false
             local savedPanelSize = panel.Size
@@ -1052,19 +1064,23 @@ local function buildFourth(ctx)
 
             local compose = Instance.new("Frame", panel)
             compose.Name = "Compose"
-            compose.BackgroundColor3 = Color3.fromRGB(16, 20, 27)
+            compose.BackgroundColor3 = Color3.fromRGB(10, 24, 18)
             compose.BorderSizePixel = 0
             compose.Position = UDim2.new(0, 7, 1, -42)
             compose.Size = UDim2.new(1, -14, 0, 34)
             compose.ZIndex = 802
             local composeCorner = Instance.new("UICorner", compose)
             composeCorner.CornerRadius = UDim.new(0, 5)
+            local composeStroke = Instance.new("UIStroke", compose)
+            composeStroke.Color = COLORS.accent
+            composeStroke.Thickness = 1
+            composeStroke.Transparency = 0.48
 
             local input = Instance.new("TextBox", compose)
             input.Name = "MessageInput"
             input.BackgroundTransparency = 1
             input.Position = UDim2.fromOffset(7, 0)
-            input.Size = UDim2.new(1, -68, 1, 0)
+            input.Size = UDim2.new(1, -112, 1, 0)
             input.Font = Enum.Font.Gotham
             input.TextSize = 11
             input.TextColor3 = COLORS.text
@@ -1074,6 +1090,21 @@ local function buildFourth(ctx)
             input.ClearTextOnFocus = false
             input.TextXAlignment = Enum.TextXAlignment.Left
             input.ZIndex = 803
+
+            local emojiButton = Instance.new("TextButton", compose)
+            emojiButton.Name = "EmojiPickerButton"
+            emojiButton.AnchorPoint = Vector2.new(1, 0.5)
+            emojiButton.Position = UDim2.new(1, -62, 0.5, 0)
+            emojiButton.Size = UDim2.fromOffset(25, 25)
+            emojiButton.BackgroundColor3 = Color3.fromRGB(20, 42, 30)
+            emojiButton.BorderSizePixel = 0
+            emojiButton.Font = Enum.Font.Gotham
+            emojiButton.Text = "☺"
+            emojiButton.TextSize = 17
+            emojiButton.TextColor3 = COLORS.accent
+            emojiButton.ZIndex = 804
+            local emojiButtonCorner = Instance.new("UICorner", emojiButton)
+            emojiButtonCorner.CornerRadius = UDim.new(0, 4)
 
             local send = Instance.new("TextButton", compose)
             send.Name = "Send"
@@ -1089,6 +1120,55 @@ local function buildFourth(ctx)
             send.ZIndex = 804
             local sendCorner = Instance.new("UICorner", send)
             sendCorner.CornerRadius = UDim.new(0, 4)
+
+            local emojiPicker = Instance.new("Frame", panel)
+            emojiPicker.Name = "EmojiPicker"
+            emojiPicker.Visible = false
+            emojiPicker.Position = UDim2.new(0, 7, 1, -174)
+            emojiPicker.Size = UDim2.fromOffset(190, 124)
+            emojiPicker.BackgroundColor3 = Color3.fromRGB(9, 20, 14)
+            emojiPicker.BorderSizePixel = 0
+            emojiPicker.ZIndex = 820
+            local emojiPickerCorner = Instance.new("UICorner", emojiPicker)
+            emojiPickerCorner.CornerRadius = UDim.new(0, 5)
+            local emojiPickerStroke = Instance.new("UIStroke", emojiPicker)
+            emojiPickerStroke.Color = COLORS.accent
+            emojiPickerStroke.Thickness = 1.2
+            emojiPickerStroke.Transparency = 0.08
+            local emojiGrid = Instance.new("UIGridLayout", emojiPicker)
+            emojiGrid.CellSize = UDim2.fromOffset(29, 29)
+            emojiGrid.CellPadding = UDim2.fromOffset(2, 2)
+            emojiGrid.SortOrder = Enum.SortOrder.LayoutOrder
+            local basicEmojis = {"😀","😁","😂","🤣","😊","😍","😎","😭","😡","👍","👎","❤️","🔥","🎉","💀","🙏","👏","🤔","😴","✨"}
+            local function insertEmoji(emoji)
+                local before = input.Text
+                local cursor = input.CursorPosition
+                if cursor < 1 then cursor = #before + 1 end
+                local left = before:sub(1, cursor - 1)
+                local right = before:sub(cursor)
+                input.Text = left .. emoji .. right
+                input.CursorPosition = #left + #emoji + 1
+                input:CaptureFocus()
+                emojiPicker.Visible = false
+            end
+            for index, emoji in ipairs(basicEmojis) do
+                local choice = Instance.new("TextButton", emojiPicker)
+                choice.Name = "Emoji_" .. tostring(index)
+                choice.LayoutOrder = index
+                choice.BackgroundColor3 = Color3.fromRGB(17, 34, 24)
+                choice.BorderSizePixel = 0
+                choice.Font = Enum.Font.Gotham
+                choice.Text = emoji
+                choice.TextSize = 17
+                choice.TextColor3 = COLORS.text
+                choice.ZIndex = 821
+                local choiceCorner = Instance.new("UICorner", choice)
+                choiceCorner.CornerRadius = UDim.new(0, 3)
+                choice.MouseButton1Click:Connect(function() insertEmoji(emoji) end)
+            end
+            emojiButton.MouseButton1Click:Connect(function()
+                emojiPicker.Visible = not emojiPicker.Visible
+            end)
 
             -- Roblox-style channel tabs: All, Team and Whisper.
             local tabHolder = Instance.new("Frame", panel)
@@ -1179,6 +1259,10 @@ local function buildFourth(ctx)
                         row.Parent = list
                         local rowCorner = Instance.new("UICorner", row)
                         rowCorner.CornerRadius = UDim.new(0, 4)
+                        local rowStroke = Instance.new("UIStroke", row)
+                        rowStroke.Color = COLORS.accent
+                        rowStroke.Thickness = 0.7
+                        rowStroke.Transparency = 0.82
 
                         local copy = Instance.new("TextButton")
                         copy.Name = "CopyMessage"
@@ -1386,6 +1470,7 @@ local function buildFourth(ctx)
                     tabHolder.Visible = false
                     targetInput.Visible = false
                     compose.Visible = false
+                    emojiPicker.Visible = false
                     panel.Size = UDim2.new(savedPanelSize.X.Scale, savedPanelSize.X.Offset, 0, 28)
                     minimizeButton.Text = "+"
                 else
