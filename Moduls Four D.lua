@@ -967,9 +967,9 @@ local function buildFourth(ctx)
             local UI = Second.UI
             local COLORS = UI.COLORS
             local history, enabled = {}, false
-            local limit = 60
+            -- Keep the complete session history; the ScrollingFrame provides navigation through older messages.
             local cornerIndex = 4
-            local selectedMode = "Global"
+            local selectedMode = "All"
             local whisperTarget = ""
             local busy = false
 
@@ -1019,8 +1019,8 @@ local function buildFourth(ctx)
             list.Name = "Messages"
             list.BackgroundTransparency = 1
             list.BorderSizePixel = 0
-            list.Position = UDim2.fromOffset(7, 34)
-            list.Size = UDim2.new(1, -14, 1, -82)
+            list.Position = UDim2.fromOffset(7, 82)
+            list.Size = UDim2.new(1, -14, 1, -130)
             list.ScrollBarThickness = 3
             list.ScrollBarImageColor3 = COLORS.accent
             list.CanvasSize = UDim2.new()
@@ -1072,31 +1072,47 @@ local function buildFourth(ctx)
             local sendCorner = Instance.new("UICorner", send)
             sendCorner.CornerRadius = UDim.new(0, 4)
 
-            local modeButton = Instance.new("TextButton", panel)
-            modeButton.Name = "ChatMode"
-            modeButton.Position = UDim2.fromOffset(8, 29)
-            modeButton.Size = UDim2.fromOffset(112, 22)
-            modeButton.BackgroundColor3 = Color3.fromRGB(22, 29, 36)
-            modeButton.BorderSizePixel = 0
-            modeButton.Font = Enum.Font.GothamBold
-            modeButton.Text = "GLOBAL  ▼"
-            modeButton.TextSize = 9
-            modeButton.TextColor3 = COLORS.text
-            modeButton.ZIndex = 805
-            local modeCorner = Instance.new("UICorner", modeButton)
-            modeCorner.CornerRadius = UDim.new(0, 4)
+            -- Roblox-style channel tabs: All, Team and Whisper.
+            local tabHolder = Instance.new("Frame", panel)
+            tabHolder.Name = "ChatTabs"
+            tabHolder.BackgroundTransparency = 1
+            tabHolder.Position = UDim2.fromOffset(7, 31)
+            tabHolder.Size = UDim2.new(1, -14, 0, 23)
+            tabHolder.ZIndex = 805
+
+            local tabButtons = {}
+            local function makeTab(name, x, width)
+                local button = Instance.new("TextButton", tabHolder)
+                button.Name = name .. "Tab"
+                button.Position = UDim2.fromOffset(x, 0)
+                button.Size = UDim2.fromOffset(width, 22)
+                button.BackgroundColor3 = Color3.fromRGB(22, 29, 36)
+                button.BorderSizePixel = 0
+                button.Font = Enum.Font.GothamBold
+                button.Text = string.upper(name)
+                button.TextSize = 9
+                button.TextColor3 = COLORS.muted
+                button.ZIndex = 806
+                local round = Instance.new("UICorner", button)
+                round.CornerRadius = UDim.new(0, 4)
+                tabButtons[name] = button
+                return button
+            end
+            makeTab("All", 0, 58)
+            makeTab("Team", 62, 58)
+            makeTab("Whisper", 124, 76)
 
             local targetInput = Instance.new("TextBox", panel)
             targetInput.Name = "WhisperTarget"
-            targetInput.Position = UDim2.fromOffset(126, 29)
-            targetInput.Size = UDim2.new(1, -134, 0, 22)
+            targetInput.Position = UDim2.fromOffset(7, 57)
+            targetInput.Size = UDim2.new(1, -14, 0, 21)
             targetInput.BackgroundColor3 = Color3.fromRGB(22, 29, 36)
             targetInput.BorderSizePixel = 0
             targetInput.Font = Enum.Font.Gotham
             targetInput.TextSize = 9
             targetInput.TextColor3 = COLORS.text
             targetInput.PlaceholderColor3 = COLORS.muted
-            targetInput.PlaceholderText = "Friend username (for Whisper)"
+            targetInput.PlaceholderText = "Roblox username for whisper"
             targetInput.Text = ""
             targetInput.ClearTextOnFocus = false
             targetInput.ZIndex = 805
@@ -1104,6 +1120,7 @@ local function buildFourth(ctx)
             targetCorner.CornerRadius = UDim.new(0, 4)
             targetInput.Visible = false
 
+            local redraw -- forward declaration used by addMessage
             local function addMessage(name, message, isSystem, channelName)
                 if type(message) ~= "string" or message == "" then return end
                 history[#history + 1] = {
@@ -1112,63 +1129,70 @@ local function buildFourth(ctx)
                     system = isSystem == true,
                     channel = tostring(channelName or "GLOBAL"):upper():sub(1, 14),
                 }
-                while #history > limit do table.remove(history, 1) end
-                if not enabled then return end
+                if enabled then redraw() end
+            end
+
+            local function channelCategory(channelName)
+                local value = string.upper(tostring(channelName or ""))
+                if value:find("TEAM", 1, true) then return "Team" end
+                if value:find("WHISPER", 1, true) or value:find("PRIVATE", 1, true) then return "Whisper" end
+                return "All"
+            end
+
+            redraw = function()
+                local wasAtBottom = list.CanvasPosition.Y >= math.max(0, list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y - 24)
                 for _, child in ipairs(list:GetChildren()) do
                     if child:IsA("TextLabel") then child:Destroy() end
                 end
-                for i, entry in ipairs(history) do
-                    local line = Instance.new("TextLabel")
-                    line.Name = "ChatLine"
-                    line.LayoutOrder = i
-                    line.BackgroundTransparency = 1
-                    line.Size = UDim2.new(1, -4, 0, 0)
-                    line.AutomaticSize = Enum.AutomaticSize.Y
-                    line.Font = Enum.Font.Gotham
-                    line.TextSize = 10
-                    line.TextWrapped = true
-                    line.TextXAlignment = Enum.TextXAlignment.Left
-                    line.TextYAlignment = Enum.TextYAlignment.Top
-                    line.TextColor3 = entry.system and COLORS.muted or COLORS.text
-                    line.Text = "[" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
-                    line.ZIndex = 802
-                    line.Parent = list
+                local shown = 0
+                for _, entry in ipairs(history) do
+                    local category = channelCategory(entry.channel)
+                    if selectedMode == "All" or category == selectedMode then
+                        shown = shown + 1
+                        local line = Instance.new("TextLabel")
+                        line.Name = "ChatLine"
+                        line.LayoutOrder = shown
+                        line.BackgroundTransparency = 1
+                        line.Size = UDim2.new(1, -4, 0, 0)
+                        line.AutomaticSize = Enum.AutomaticSize.Y
+                        line.Font = Enum.Font.Gotham
+                        line.TextSize = 10
+                        line.TextWrapped = true
+                        line.TextXAlignment = Enum.TextXAlignment.Left
+                        line.TextYAlignment = Enum.TextYAlignment.Top
+                        line.TextColor3 = entry.system and COLORS.muted or COLORS.text
+                        line.Text = "[" .. entry.channel .. "] " .. entry.name .. ": " .. entry.text
+                        line.ZIndex = 802
+                        line.Parent = list
+                    end
                 end
                 task.defer(function()
-                    if list.Parent then list.CanvasPosition = Vector2.new(0, math.max(0, layout.AbsoluteContentSize.Y)) end
+                    if list.Parent and wasAtBottom then
+                        list.CanvasPosition = Vector2.new(0, math.max(0, layout.AbsoluteContentSize.Y - list.AbsoluteWindowSize.Y))
+                    end
                 end)
             end
 
-            local function redraw()
-                for _, child in ipairs(list:GetChildren()) do
-                    if child:IsA("TextLabel") then child:Destroy() end
+            local function setMode()
+                for name, button in pairs(tabButtons) do
+                    local active = name == selectedMode
+                    button.BackgroundColor3 = active and COLORS.accent or Color3.fromRGB(22, 29, 36)
+                    button.TextColor3 = active and Color3.fromRGB(8, 13, 10) or COLORS.muted
                 end
-                local saved = history
-                history = {}
-                for _, entry in ipairs(saved) do addMessage(entry.name, entry.text, entry.system, entry.channel) end
-                history = saved
+                targetInput.Visible = selectedMode == "Whisper"
+                header.Text = selectedMode == "Whisper" and "  DYSERREALM  /  WHISPER" or "  DYSERREALM  /  " .. string.upper(selectedMode) .. " CHAT"
+                redraw()
+            end
+            for name, button in pairs(tabButtons) do
+                button.MouseButton1Click:Connect(function() selectedMode = name; setMode() end)
             end
 
-            local function setMode()
-                modeButton.Text = string.upper(selectedMode) .. "  ▼"
-                targetInput.Visible = selectedMode == "Whisper"
-                if selectedMode == "Whisper" then
-                    header.Text = "  DYSERREALM  /  FRIEND WHISPER"
-                else
-                    header.Text = "  DYSERREALM  /  " .. string.upper(selectedMode) .. " CHAT"
-                end
-            end
-            modeButton.MouseButton1Click:Connect(function()
-                if selectedMode == "Global" then selectedMode = "Team"
-                elseif selectedMode == "Team" then selectedMode = "Whisper"
-                else selectedMode = "Global" end
-                setMode()
-            end)
+            setMode()
 
             local function getChannel()
                 local channels = TextChatService:FindFirstChild("TextChannels")
                 if not channels then return nil, "TextChannels is unavailable." end
-                if selectedMode == "Global" then
+                if selectedMode == "All" then
                     return channels:FindFirstChild("RBXGeneral"), "Global chat is unavailable."
                 elseif selectedMode == "Team" then
                     return channels:FindFirstChild("RBXTeam"), "Team chat is unavailable."
@@ -1217,7 +1241,13 @@ local function buildFourth(ctx)
                     local name = player and (player.DisplayName ~= player.Name and (player.DisplayName .. " ( @" .. player.Name .. " )") or player.Name) or "System"
                     local channelName = "GLOBAL"
                     pcall(function()
-                        if message.TextChannel then channelName = message.TextChannel.Name:gsub("RBX", "") end
+                        if message.TextChannel then
+                            local raw = message.TextChannel.Name
+                            if raw == "RBXGeneral" then channelName = "GLOBAL"
+                            elseif raw == "RBXTeam" then channelName = "TEAM"
+                            elseif raw:find("Whisper", 1, true) then channelName = "WHISPER"
+                            else channelName = raw:gsub("^RBX", "") end
+                        end
                     end)
                     addMessage(name, message.Text, source == nil, channelName)
                 end)
