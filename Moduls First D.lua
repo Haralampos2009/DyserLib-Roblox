@@ -548,135 +548,6 @@ window.Size=UDim2.new(MENU_SIZE.x,0,MENU_SIZE.y,0); window.BorderSizePixel=0; wi
 Track.WindowBG(window)
 table.insert(Elems.windowFrame, window)
 
--- ===================== PHOTOREALISTIC MENU SNOW CAP =====================
--- Photographic snow rests on the menu's top edge. The top bar is rendered above it,
--- so the logo, tabs and avatar remain readable and clickable.
-local menuSnowEnabled = false
-local SNOW_TEXTURE_ID = "rbxassetid://120827090405826"
-local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
-local SNOW_IMAGE_HEIGHT = 100 -- общая высота изображения в пикселях
-local SNOW_TOP_OFFSET_RATIO = 0.2 -- сдвиг текстуры вниз: нижний край снега совмещается с верхней кромкой меню
-local function getSnowTopOffset(height)
-    return math.floor(height * SNOW_TOP_OFFSET_RATIO)
-end
-
-local menuSnowLayer = Instance.new("Frame")
-menuSnowLayer.Name = "MenuSnowCap"
-menuSnowLayer.BackgroundTransparency = 1
-menuSnowLayer.BorderSizePixel = 0
-menuSnowLayer.ClipsDescendants = true
-menuSnowLayer.Active = false
-menuSnowLayer.Selectable = false
-menuSnowLayer.Visible = false
-menuSnowLayer.ZIndex = 2
-menuSnowLayer.Parent = window
-
-local snowTexture = Instance.new("ImageLabel")
-snowTexture.Name = "PhotographicSnowTexture"
-snowTexture.BackgroundTransparency = 1
-snowTexture.BorderSizePixel = 0
-snowTexture.Position = UDim2.fromScale(0, 0)
-snowTexture.Size = UDim2.fromScale(1, 1)
-snowTexture.Image = SNOW_TEXTURE_ID
-snowTexture.ScaleType = Enum.ScaleType.Stretch
-snowTexture.ImageTransparency = 0
-snowTexture.Active = false
-snowTexture.Selectable = false
-snowTexture.ZIndex = 2
-snowTexture.Parent = menuSnowLayer
-
-local function getSnowDisplayHeight()
-    local width = math.max(window.AbsoluteSize.X, 1)
-    return math.max(180, math.floor(width / SNOW_TEXTURE_ASPECT))
-end
-
-local function updateSnowTextureSize()
-    if not window or not window.Parent then return end
-    local h = getSnowDisplayHeight()
-    menuSnowLayer.Size = UDim2.new(1, 0, 0, h)
-    -- Сдвигаем изображение вниз, чтобы нижняя кромка сосулек касалась верхней рамки меню.
-    -- Положение рассчитано от высоты текстуры и сохраняется при изменении размера окна.
-    local topOffset = getSnowTopOffset(h)
-    menuSnowLayer.Position = UDim2.new(0, 0, 0, -topOffset)
-end
-updateSnowTextureSize()
-window:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSnowTextureSize)
-
--- Restrict clicks to the snow layer; the top bar and its controls have a higher ZIndex.
-local snowClickTarget = Instance.new("TextButton")
-snowClickTarget.Name = "SnowCrumbleClick"
-snowClickTarget.BackgroundTransparency = 1
-snowClickTarget.BorderSizePixel = 0
-snowClickTarget.Position = UDim2.new(0, 0, 0, 0)
-snowClickTarget.Size = UDim2.new(1, 0, 1, 0)
-snowClickTarget.Text = ""
-snowClickTarget.AutoButtonColor = false
-snowClickTarget.Active = true
-snowClickTarget.ZIndex = 3
-snowClickTarget.Parent = menuSnowLayer
-
-local snowCrumbling = false
-local function crumbleMenuSnow()
-    if snowCrumbling or not menuSnowEnabled or not menuSnowLayer.Visible then return end
-    snowCrumbling = true
-    snowClickTarget.Active = false
-
-    for i = 1, 34 do
-        local bit = Instance.new("Frame")
-        bit.Name = "FallingSnow"
-        local px = math.random(0, math.max(1, menuSnowLayer.AbsoluteSize.X))
-        local py = math.floor(menuSnowLayer.AbsoluteSize.Y * 0.28) + math.random(0, 12)
-        local side = math.random(2, 5)
-        bit.Size = UDim2.fromOffset(side, side)
-        bit.Position = UDim2.fromOffset(px, py)
-        bit.BackgroundColor3 = Color3.fromRGB(239, 248, 255)
-        bit.BackgroundTransparency = math.random() * 0.2
-        bit.BorderSizePixel = 0
-        bit.ZIndex = 4
-        bit.Parent = menuSnowLayer
-        local round = Instance.new("UICorner")
-        round.CornerRadius = UDim.new(1, 0)
-        round.Parent = bit
-
-        local tween = TweenService:Create(bit, TweenInfo.new(0.5 + math.random() * 0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-            Position = UDim2.fromOffset(px + math.random(-20, 20), py + math.random(22, 65)),
-            BackgroundTransparency = 1,
-            Rotation = math.random(-160, 160)
-        })
-        tween:Play()
-        tween.Completed:Connect(function() if bit.Parent then bit:Destroy() end end)
-    end
-
-    TweenService:Create(snowTexture, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        ImageTransparency = 1
-    }):Play()
-
-    task.delay(1.05, function()
-        if menuSnowLayer.Parent then menuSnowLayer.Visible = false end
-        snowCrumbling = false
-    end)
-end
-snowClickTarget.Activated:Connect(crumbleMenuSnow)
-
-local function setMenuSnow(v)
-    menuSnowEnabled = (v == true)
-    if menuSnowEnabled then
-        snowCrumbling = false
-        snowTexture.Image = SNOW_TEXTURE_ID
-        snowTexture.ImageTransparency = 0
-        snowClickTarget.Active = true
-    end
-    menuSnowLayer.Visible = menuSnowEnabled and window.Visible
-end
-
-local snowVisibilityConnection = RunService.RenderStepped:Connect(function()
-    if not window.Parent then return end
-    if not snowCrumbling then
-        menuSnowLayer.Visible = menuSnowEnabled and window.Visible
-    end
-end)
-table.insert(scriptConnections, snowVisibilityConnection)
-
 -- ===================== CUSTOM CURSOR API =====================
 -- Rendering, styles and animation live in Module 2. Module 1 keeps only
 -- this shared state/API so its controls can notify the cursor without owning it.
@@ -1731,7 +1602,7 @@ local function addDropdown(txt, opts, startIdx, cb)
 end
 
 -- ===================== NEW YEAR THEME (Themes > New Year) =====================
--- Festive colors, a blinking garland around the window, falling snow, a countdown to New Year and fireworks.
+-- Festive colors, a blinking garland around the window, a countdown to New Year and fireworks.
 -- Everything is drawn with Frames (no extra assets). Kept in Nav.ny and wrapped in a function to save local registers.
 Nav.ny = { on = false }
 ;(function()
@@ -1797,21 +1668,6 @@ Nav.ny = { on = false }
         end
     end
 
-    -- ---------- falling snow ----------
-    local function buildSnow(layer)
-        NY.flakes = {}
-        for i = 1, 55 do
-            local size = math.random(2, 5)
-            local f = frame(layer, size, size, Color3.fromRGB(240, 248, 255), 90)
-            f.BackgroundTransparency = .25 + math.random() * .45
-            corner(f, 5)
-            NY.flakes[i] = {
-                frame = f, x = math.random(), y = math.random(),
-                speed = .03 + size * .012, sway = .006 + math.random() * .012, phase = math.random() * 6.28,
-            }
-        end
-    end
-
     -- ---------- fireworks ----------
     local function burst(layer)
         local color = BULBS[math.random(#BULBS)]
@@ -1869,7 +1725,7 @@ Nav.ny = { on = false }
         root.Parent = window
         NY.root = root
 
-        local layer = Instance.new("Frame")   -- snow and fireworks: clipped to the window, clicks go through
+        local layer = Instance.new("Frame")   -- fireworks: clipped to the window, clicks go through
         layer.BackgroundTransparency = 1
         layer.Position = UDim2.fromOffset(0, SIZES.topBar)
         layer.Size = UDim2.new(1, 0, 1, -SIZES.topBar)
@@ -1879,7 +1735,6 @@ Nav.ny = { on = false }
         layer.Parent = root
         NY.layer = layer
 
-        buildSnow(layer)
         buildGarland(root)
 
         local pill = frame(root, 300, 28, Color3.fromRGB(120, 20, 34), 20)
@@ -1902,12 +1757,6 @@ Nav.ny = { on = false }
         NY.connection = RunService.RenderStepped:Connect(function(dt)
             if not screenGui.Enabled or not window.Visible then return end
             dt = math.min(dt, .1)
-            for _, s in ipairs(NY.flakes) do
-                s.y = s.y + s.speed * dt * 2
-                s.phase = s.phase + dt
-                if s.y > 1.02 then s.y, s.x = -.02, math.random() end
-                s.frame.Position = UDim2.fromScale(s.x + math.sin(s.phase) * s.sway, s.y)
-            end
             blinkTime = blinkTime + dt
             if blinkTime >= .3 then
                 blinkTime, step = 0, step + 1
@@ -1948,23 +1797,21 @@ Nav.ny = { on = false }
             NY.before = {
                 windowBg = COLORS.windowBg, panel = COLORS.panel, panel2 = COLORS.panel2,
                 scrollbar = COLORS.scrollbar, text = COLORS.text,
-                accent = ui.savedAccentColor or COLORS.accent, snow = menuSnowEnabled,
+                accent = ui.savedAccentColor or COLORS.accent,
             }
             applyColors({
                 windowBg = Color3.fromRGB(8, 14, 30), panel = Color3.fromRGB(12, 22, 42),
                 panel2 = Color3.fromRGB(58, 12, 24), scrollbar = Color3.fromRGB(220, 175, 80),
                 text = Color3.fromRGB(232, 240, 255), accent = Color3.fromRGB(214, 40, 58),
             })
-            setMenuSnow(true)
             build()
             AddLog("🎄 Happy New Year!", COLORS.accent)
         else
             if NY.connection then NY.connection:Disconnect(); NY.connection = nil end
             if NY.root then NY.root:Destroy() end
-            NY.root, NY.layer, NY.bulbs, NY.flakes = nil, nil, nil, nil
+            NY.root, NY.layer, NY.bulbs = nil, nil, nil
             if NY.before then
                 applyColors(NY.before)
-                setMenuSnow(NY.before.snow)
             end
         end
     end
@@ -1980,9 +1827,6 @@ local TAB_CONTENT = {
         {"section", "Interface Style"},
         {"button", "Bubble Theme", function() setBubbles(true) end},
         {"button", "Solid Theme", function() setBubbles(false) end},
-        {"section", "Snow: click it on the menu to shake it off"},
-        {"button", "Show Menu Snow", function() setMenuSnow(true) end},
-        {"button", "Hide Menu Snow", function() setMenuSnow(false) end},
         
         {"section", "Colors"},
         {"colorpicker", "Accent Color (Buttons, etc.)", COLORS.accent, function(c)
