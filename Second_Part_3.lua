@@ -1,0 +1,1362 @@
+-- ── Trash tab: where functions and tabs you do not like are kept ───────
+-- The last right-hand tab. To put something away:
+--   * a FUNCTION (from a left tab or a right tab): hold Left Shift, drag it onto this tab's button and let go
+--   * a whole TAB (a side tab like "Visuals" or a top tab like "Misc"): drag its button onto this tab's button and let go.
+--     All its functions move here under a banner and the tab button disappears
+-- Dragging is not needed: the two rows at the top of the tab ("Put a function away" / "Put a tab away") open a list of
+-- EVERYTHING in the menu (all left and right tabs); type to filter it and click what you want to put away.
+-- To take things out: drag a function onto any other tab, or press "Restore" on a tab's banner (everything goes back to
+-- where it was and the tab comes back). Functions keep working while they are here, and the search still finds them.
+safe("Trash tab", function()
+    local window = screenGui:FindFirstChild("MenuWindow")
+    local Trash = Window:AddRightTab("Trash", { Order = 100 })   -- 100 = after all the other right-hand tabs
+    local page = Trash:GetPage()
+    Trash:AddSection("Unwanted functions")
+    local note = Instance.new("TextLabel", page)   -- a plain label (not a function), so it cannot be dragged away
+    note.Name = "TrashNote"; note.Size = UDim2.new(1, 0, 0, 0); note.AutomaticSize = Enum.AutomaticSize.Y
+    note.BackgroundTransparency = 1; note.TextWrapped = true; note.TextXAlignment = Enum.TextXAlignment.Left
+    note.TextYAlignment = Enum.TextYAlignment.Top; note.Font = FONTS.default; note.TextSize = 12; note.TextColor3 = COLORS.muted
+    note.Text = "Use the two rows below to pick what to put away: any function or any tab of the whole menu. You can also hold "
+        .. "Left Shift and drag a function (or drag a tab's button) onto the Trash tab. To take something out, drag a function "
+        .. "onto any other tab, or press Restore on a tab's banner."
+    local notePad = Instance.new("UIPadding", note)
+    notePad.PaddingLeft = UDim.new(0, 4); notePad.PaddingRight = UDim.new(0, 4); notePad.PaddingTop = UDim.new(0, 2); notePad.PaddingBottom = UDim.new(0, 4)
+
+    for _, e in ipairs(Nav.rightTabBtns) do   -- the drag code needs to know where this tab's button is
+        if e.name == "Trash" then Nav.trashButton = e.button end
+    end
+
+    local function sortedChildren(pg)   -- the things on a page in the order they are shown
+        local list = {}
+        for i, c in ipairs(pg:GetChildren()) do
+            if c:IsA("GuiObject") then list[#list + 1] = { obj = c, idx = i } end
+        end
+        table.sort(list, function(x, y)
+            if x.obj.LayoutOrder ~= y.obj.LayoutOrder then return x.obj.LayoutOrder < y.obj.LayoutOrder end
+            return x.idx < y.idx
+        end)
+        local out = {}
+        for _, e in ipairs(list) do out[#out + 1] = e.obj end
+        return out
+    end
+    local function normalizePage(pg) for i, c in ipairs(sortedChildren(pg)) do c.LayoutOrder = i end end
+
+    -- everything on the given pages goes to the Trash under a banner; the tab buttons are hidden; "Restore" undoes it
+    local packages = {}   -- the tabs that are in the Trash as tabs: { title, kind, name, top, items, buttons, banner, restore }
+    Nav.trashPackages = packages
+    local function pack(title, pages, buttons, kind, tabName, topName)
+        local items = {}
+        for _, pg in ipairs(pages) do
+            normalizePage(pg)
+            for _, c in ipairs(sortedChildren(pg)) do items[#items + 1] = { obj = c, page = pg, order = c.LayoutOrder } end
+        end
+        normalizePage(page)
+        local last = #sortedChildren(page)
+
+        local banner = Instance.new("Frame", page)
+        banner.Name = "TrashBanner"; banner.LayoutOrder = last + 1; banner.Size = UDim2.new(1, 0, 0, 26)
+        banner.BackgroundColor3 = Color3.fromRGB(14, 14, 17); banner.BorderSizePixel = 0
+        corner(banner, 4); Track.Stroke(stroke(banner, COLORS.accent, 1, 0.55))
+        local text = Instance.new("TextLabel", banner)
+        text.Position = UDim2.fromOffset(8, 0); text.Size = UDim2.new(1, -86, 1, 0); text.BackgroundTransparency = 1
+        text.Font = FONTS.bold; text.TextSize = 12; text.TextColor3 = COLORS.text; text.TextXAlignment = Enum.TextXAlignment.Left
+        text.TextTruncate = Enum.TextTruncate.AtEnd; text.Text = title
+        local restore = Instance.new("TextButton", banner)
+        restore.AnchorPoint = Vector2.new(1, 0.5); restore.Position = UDim2.new(1, -4, 0.5, 0); restore.Size = UDim2.fromOffset(72, 18)
+        restore.AutoButtonColor = false; restore.BorderSizePixel = 0; restore.Text = "Restore"
+        restore.Font = FONTS.bold; restore.TextSize = 11; restore.TextColor3 = COLORS.white
+        corner(restore, 9); Track.BG(restore); bindCursorHover(restore)
+
+        for i, it in ipairs(items) do
+            it.obj.LayoutOrder = last + 1 + i
+            it.obj.Parent = page
+            if Nav.setRowPage then Nav.setRowPage(it.obj, page) end
+        end
+        for _, b in ipairs(buttons) do b.Visible = false end
+
+        local package = { title = title, kind = kind, name = tabName, top = topName, items = items, buttons = buttons, banner = banner }
+        local function restorePackage()
+            for _, it in ipairs(items) do
+                if it.obj.Parent == page then   -- things you already took out by hand stay where you put them
+                    it.obj.LayoutOrder = it.order
+                    it.obj.Parent = it.page
+                    if Nav.setRowPage then Nav.setRowPage(it.obj, it.page) end
+                end
+            end
+            for _, b in ipairs(buttons) do b.Visible = true end
+            banner:Destroy()
+            for i, other in ipairs(packages) do
+                if other == package then table.remove(packages, i); break end
+            end
+        end
+        package.restore = restorePackage
+        packages[#packages + 1] = package
+        restore.MouseButton1Click:Connect(function()
+            playsfx("click")
+            restorePackage()
+            AddLog('Restored "' .. title .. '"', COLORS.accent)
+        end)
+        AddLog('Put "' .. title .. '" in the Trash', COLORS.accent)
+    end
+    Nav.restoreAllTrash = function()   -- every tab in the Trash goes back (used when a preset is loaded)
+        for i = #packages, 1, -1 do pcall(packages[i].restore) end
+    end
+
+    -- ---------- the pick lists: put a function or a tab away without dragging ----------
+    local function nameOf(row)
+        local l = row:FindFirstChild("Label")
+        if l and l:IsA("TextLabel") and l.Text ~= "" then return l.Text end
+        for _, d in ipairs(row:GetDescendants()) do
+            if d:IsA("TextLabel") and d.Text ~= "" then return d.Text end
+        end
+    end
+
+    -- one function goes to the end of the Trash tab; the History entry puts it back
+    local function sendRow(row)
+        local from = row.Parent
+        if not from or from == page then return end
+        local oldOrder = row.LayoutOrder
+        normalizePage(from); normalizePage(page)
+        local function put(toPage, order)
+            row.LayoutOrder = order; row.Parent = toPage
+            if Nav.setRowPage then Nav.setRowPage(row, toPage) end
+        end
+        oldOrder = row.LayoutOrder
+        put(page, #sortedChildren(page) + 1)
+        local name = nameOf(row) or "function"
+        AddLog('Put "' .. name .. '" in the Trash', COLORS.accent)
+        pcall(function()
+            Dyser:AddHistory("↔ " .. name .. " → Trash", COLORS.text, function() put(from, oldOrder) end)
+        end)
+    end
+    Nav.trashFunction = sendRow
+
+    local function locationOf(pg)
+        if pg.Parent and pg.Parent.Name:sub(-9) == "_LeftPane" then return pg.Parent.Name:sub(1, -10) .. " ▸ " .. pg.Name:sub(1, -5) end
+        local info = Nav.subPages and Nav.subPages[pg]
+        if info then return info.tab .. " ▸ " .. info.title end
+        if pg.Parent and pg.Parent.Name == "RightPane" then return pg.Name:sub(1, -5) end
+    end
+
+    local function functionItems()   -- every function of the menu that is not in the Trash yet
+        if Nav.scanRows then Nav.scanRows() end
+        local items = {}
+        for _, pg in ipairs(window:GetDescendants()) do
+            if pg:IsA("ScrollingFrame") and pg.Name:sub(-4) == "Page" and pg ~= page and pg.Name ~= "InfoPage" and pg.Name ~= "HistoryPage" then
+                local loc = locationOf(pg)
+                if loc then
+                    for _, row in ipairs(pg:GetChildren()) do
+                        if row:IsA("Frame") and row.Active then
+                            local name = nameOf(row)
+                            if name then items[#items + 1] = { text = name, sub = loc, row = row } end
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(items, function(a, b)
+            if a.sub ~= b.sub then return a.sub < b.sub end
+            return a.text < b.text
+        end)
+        return items
+    end
+
+    local function tabItems()   -- every top tab and side tab that is on the bar
+        local items = {}
+        for _, e in ipairs(Nav.topTabBtns) do
+            if e.button.Visible then items[#items + 1] = { text = e.name, sub = "top tab (all its tabs)", button = e.button, kind = "top" } end
+        end
+        for _, d in ipairs(window:GetDescendants()) do
+            if d:IsA("ScrollingFrame") and d.Name:sub(-10) == "_SidePanel" then
+                for _, b in ipairs(d:GetChildren()) do
+                    local l = b:IsA("TextButton") and b.Visible and b:FindFirstChildWhichIsA("TextLabel")
+                    if l then items[#items + 1] = { text = l.Text, sub = "tab of " .. d.Name:sub(1, -11), button = b, kind = "side" } end
+                end
+            end
+        end
+        return items
+    end
+
+    -- the list: a filter box and the things to pick from; it closes when you pick, press Escape or click away
+    local RunService = game:GetService("RunService")
+    local popup, popupOwner, overPopup, watcher
+    local function closePicker()
+        if popup then popup:Destroy(); popup = nil end
+        if watcher then watcher:Disconnect(); watcher = nil end
+        popupOwner, overPopup = nil, false
+    end
+    local function openPicker(anchor, items, onPick)
+        closePicker()
+        popupOwner = anchor
+        local scale = math.max(uiScale.Scale, 0.01)
+        local ap, as = (anchor.AbsolutePosition - window.AbsolutePosition) / scale, anchor.AbsoluteSize / scale
+        local width, height = math.max(250, as.X + 120), 260
+        local winSize = window.AbsoluteSize / scale
+        local y = ap.Y + as.Y + 3
+        if y + height > winSize.Y - 6 then y = math.max(6, ap.Y - height - 3) end   -- no room below: open it above
+        local x = math.max(6, math.min(ap.X + as.X - width, winSize.X - width - 6))
+
+        popup = Instance.new("Frame")
+        popup.Name = "DyserPicker"; popup.Active = true; popup.ZIndex = 260; popup.BorderSizePixel = 0
+        popup.Position = UDim2.fromOffset(x, y); popup.Size = UDim2.fromOffset(width, height)
+        popup.BackgroundColor3 = Color3.fromRGB(10, 10, 13)
+        corner(popup, 6); Track.Stroke(stroke(popup, COLORS.accent, 1, 0.3))
+        popup.MouseEnter:Connect(function() overPopup = true end)
+        popup.MouseLeave:Connect(function() overPopup = false end)
+
+        local filter = Instance.new("TextBox", popup)
+        filter.Position = UDim2.fromOffset(6, 6); filter.Size = UDim2.new(1, -12, 0, 24); filter.BorderSizePixel = 0
+        filter.BackgroundColor3 = Color3.fromRGB(18, 18, 21); filter.ZIndex = 261; filter.ClearTextOnFocus = false
+        filter.Font = Enum.Font.Code; filter.TextSize = 12; filter.TextColor3 = COLORS.text; filter.Text = ""
+        filter.PlaceholderText = "Type to filter..."; filter.PlaceholderColor3 = COLORS.muted
+        filter.TextXAlignment = Enum.TextXAlignment.Left
+        corner(filter, 4)
+        local pad = Instance.new("UIPadding", filter); pad.PaddingLeft = UDim.new(0, 8)
+
+        local list = Instance.new("ScrollingFrame", popup)
+        list.Position = UDim2.fromOffset(6, 36); list.Size = UDim2.new(1, -12, 1, -42); list.BackgroundTransparency = 1
+        list.BorderSizePixel = 0; list.ScrollBarThickness = 3; list.ScrollBarImageColor3 = COLORS.accent; list.ZIndex = 261
+        list.CanvasSize = UDim2.new(); list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        local layout = Instance.new("UIListLayout", list); layout.Padding = UDim.new(0, 2)
+
+        local function render()
+            for _, c in ipairs(list:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+            local q = filter.Text:lower():match("^%s*(.-)%s*$")
+            local shown = 0
+            for _, item in ipairs(items) do
+                if q == "" or (item.text .. " " .. item.sub):lower():find(q, 1, true) then
+                    shown = shown + 1
+                    local b = Instance.new("TextButton", list)
+                    b.Size = UDim2.new(1, 0, 0, 24); b.BorderSizePixel = 0; b.AutoButtonColor = false; b.Text = ""; b.ZIndex = 262
+                    b.BackgroundColor3 = COLORS.accent; b.BackgroundTransparency = 1
+                    local n = Instance.new("TextLabel", b)
+                    n.Position = UDim2.fromOffset(6, 0); n.Size = UDim2.new(0.5, -6, 1, 0); n.BackgroundTransparency = 1; n.ZIndex = 263
+                    n.Font = FONTS.bold; n.TextSize = 12; n.TextColor3 = COLORS.text; n.TextXAlignment = Enum.TextXAlignment.Left
+                    n.TextTruncate = Enum.TextTruncate.AtEnd; n.Text = item.text
+                    local w = Instance.new("TextLabel", b)
+                    w.AnchorPoint = Vector2.new(1, 0); w.Position = UDim2.new(1, -6, 0, 0); w.Size = UDim2.new(0.5, -6, 1, 0)
+                    w.BackgroundTransparency = 1; w.ZIndex = 263; w.Font = Enum.Font.Code; w.TextSize = 10; w.TextColor3 = COLORS.muted
+                    w.TextXAlignment = Enum.TextXAlignment.Right; w.TextTruncate = Enum.TextTruncate.AtEnd; w.Text = item.sub
+                    b.MouseEnter:Connect(function() b.BackgroundTransparency = 0.75 end)
+                    b.MouseLeave:Connect(function() b.BackgroundTransparency = 1 end)
+                    b.MouseButton1Click:Connect(function()
+                        playsfx("click")
+                        closePicker()
+                        pcall(onPick, item)
+                    end)
+                end
+            end
+            if shown == 0 then
+                local none = Instance.new("TextLabel", list)
+                none.Size = UDim2.new(1, 0, 0, 24); none.BackgroundTransparency = 1; none.ZIndex = 262; none.Font = Enum.Font.Code
+                none.TextSize = 11; none.TextColor3 = COLORS.muted; none.Text = "  nothing to put away"; none.TextXAlignment = Enum.TextXAlignment.Left
+            end
+        end
+        filter:GetPropertyChangedSignal("Text"):Connect(render)
+        render()
+        popup.Parent = window
+        filter:CaptureFocus()
+
+        watcher = gconnect(RunService.Heartbeat, function()   -- closes when the Trash tab or the menu is no longer on the screen
+            if not (page.Visible and window.Visible and screenGui.Enabled) then closePicker() end
+        end)
+    end
+    gconnect(UserInputService.InputBegan, function(input)
+        if not popup then return end
+        if input.KeyCode == Enum.KeyCode.Escape then closePicker()
+        elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not overPopup then
+            task.defer(function() if popup and not overPopup and popupOwner and not popupOwner:GetAttribute("Over") then closePicker() end end)
+        end
+    end)
+
+    local function addPickerRow(title, items, onPick)
+        local row = Instance.new("Frame", page)
+        row.Name = "TrashPicker"; row.Size = UDim2.new(1, 0, 0, 26); row.BorderSizePixel = 0
+        row.BackgroundColor3 = Color3.fromRGB(8, 8, 10); row.BackgroundTransparency = 0.1; corner(row, 4)
+        local text = Instance.new("TextLabel", row)
+        text.Position = UDim2.fromOffset(8, 0); text.Size = UDim2.new(1, -92, 1, 0); text.BackgroundTransparency = 1
+        text.Font = FONTS.default; text.TextSize = 12; text.TextColor3 = COLORS.text; text.TextXAlignment = Enum.TextXAlignment.Left
+        text.TextTruncate = Enum.TextTruncate.AtEnd; text.Text = title
+        local choose = Instance.new("TextButton", row)
+        choose.AnchorPoint = Vector2.new(1, 0.5); choose.Position = UDim2.new(1, -4, 0.5, 0); choose.Size = UDim2.fromOffset(80, 18)
+        choose.AutoButtonColor = false; choose.BorderSizePixel = 0; choose.Text = "Choose..."
+        choose.Font = FONTS.bold; choose.TextSize = 11; choose.TextColor3 = COLORS.white
+        corner(choose, 9); Track.BG(choose); bindCursorHover(choose)
+        choose.MouseEnter:Connect(function() choose:SetAttribute("Over", true) end)
+        choose.MouseLeave:Connect(function() choose:SetAttribute("Over", nil) end)
+        choose.MouseButton1Click:Connect(function()
+            playsfx("click")
+            if popupOwner == choose then closePicker() else openPicker(choose, items(), onPick) end
+        end)
+    end
+    addPickerRow("Put a function away", functionItems, function(item) sendRow(item.row) end)
+    addPickerRow("Put a tab away", tabItems, function(item) Nav.putTabInTrash(item.button, item.kind) end)
+
+    -- kind = "side" (a side tab) or "top" (a top tab); called by the tab drag code when a tab is dropped on the Trash tab
+    Nav.putTabInTrash = function(btn, kind)
+        if kind == "side" then
+            local panel = btn.Parent
+            local top = panel.Name:sub(1, -11)
+            local label = btn:FindFirstChildWhichIsA("TextLabel")
+            local pane = window:FindFirstChild(top .. "_LeftPane", true)
+            local pg = label and pane and pane:FindFirstChild(Nav.textOf(label) .. "Page")
+            if not pg then return end
+            local wasOpen = pg.Visible
+            pack(label.Text .. "  ·  from " .. top, { pg }, { btn }, "side", Nav.textOf(label), top)
+            if wasOpen and Nav.selectSideTab then   -- open another tab of the same top tab instead
+                for _, b in ipairs(panel:GetChildren()) do
+                    local l2 = b:IsA("TextButton") and b.Visible and b ~= btn and b:FindFirstChildWhichIsA("TextLabel")
+                    if l2 then Nav.selectSideTab(top, Nav.textOf(l2)); break end
+                end
+            end
+        else
+            local name
+            for _, e in ipairs(Nav.topTabBtns) do if e.button == btn then name = e.name end end
+            local pane = name and window:FindFirstChild(name .. "_LeftPane", true)
+            if not pane then return end
+            local pages = {}
+            for _, c in ipairs(pane:GetChildren()) do
+                if c:IsA("ScrollingFrame") and c.Name:sub(-4) == "Page" then pages[#pages + 1] = c end
+            end
+            local wasOpen = Nav.selectedTop == btn
+            pack(name .. "  ·  the whole tab", pages, { btn }, "top", name)
+            if wasOpen and Nav.selectTopTab then   -- open another top tab instead
+                for _, e in ipairs(Nav.topTabBtns) do
+                    if e.button.Visible and e.button ~= btn then Nav.selectTopTab(e.name); break end
+                end
+            end
+        end
+    end
+end)
+
+-- ── 4. Draggable tabs ──────────────────────────────────────────────────
+-- Press a tab and drag it along its bar to put it where you want: top tabs, side tabs and the right-hand tabs.
+-- A press without movement is still a normal click. Mouse only (on touch screens the bars scroll instead).
+-- While you drag, a floating copy of the tab follows the mouse and the real tab (dimmed) shows where it will land.
+-- The order lasts for the session. For tabs created later, call Nav.makeTabDraggable(button, "X") (or "Y" for a vertical list).
+safe("Draggable tabs", function()
+    local window = screenGui:FindFirstChild("MenuWindow")
+    if not window then return end
+    local RunService = game:GetService("RunService")
+    local THRESHOLD = 8      -- pixels the mouse must move before a press turns into a drag
+    local busy = false       -- only one tab can be dragged at a time
+
+    -- the tabs that live in the same bar, in their current visual order (left to right / top to bottom)
+    local function siblingsOf(btn, axis)
+        local list = {}
+        for _, b in ipairs(btn.Parent:GetChildren()) do
+            if b:GetAttribute("DyserTab") and b.Visible then table.insert(list, b) end
+        end
+        table.sort(list, function(a, b) return a.AbsolutePosition[axis] < b.AbsolutePosition[axis] end)
+        return list
+    end
+
+    local function isShown(obj)   -- the object and everything above it up to the window is visible
+        local o = obj
+        while o and o ~= window do
+            if o:IsA("GuiObject") and not o.Visible then return false end
+            o = o.Parent
+        end
+        return o == window and window.Visible
+    end
+
+    local function attach(btn, axis)   -- axis: "X" for horizontal bars, "Y" for a vertical list
+        if btn:GetAttribute("DyserTab") then return end   -- already draggable
+        btn:SetAttribute("DyserTab", true)
+        btn.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 or busy then return end
+            local start = UserInputService:GetMouseLocation()
+            local scale = math.max(uiScale.Scale, 0.01)
+            -- only DIFFERENCES between positions are used below, so it does not matter that Position and AbsolutePosition
+            -- are not in the same coordinate space in this menu
+            local startCenter = btn.AbsolutePosition + btn.AbsoluteSize / 2
+            local startLocal = (btn.AbsolutePosition - window.AbsolutePosition) / scale   -- button position inside the window
+            local oldTransparency = btn.BackgroundTransparency
+            local conn, ghost, moved, mark, markOn
+
+            -- side tabs and top tabs can also be dropped on the Trash tab: the whole tab is put away there
+            local trashKind
+            if axis == "Y" and btn.Parent and btn.Parent.Name:sub(-10) == "_SidePanel" then trashKind = "side" end
+            for _, e in ipairs(Nav.topTabBtns) do if e.button == btn then trashKind = "top" end end
+
+            local function setMark(on)   -- outline the Trash tab while the tab is over it
+                if on == markOn then return end
+                markOn = on
+                if mark then mark:Destroy(); mark = nil end
+                if on and Nav.trashButton then
+                    mark = Instance.new("UIStroke"); mark.Name = "DyserDropMark"; mark.Color = COLORS.accent; mark.Thickness = 2
+                    mark.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; mark.Parent = Nav.trashButton
+                end
+            end
+            local function overTrash()
+                local tb = Nav.trashButton
+                if not (trashKind and tb and tb.Parent and isShown(tb)) then return false end
+                local mp = UserInputService:GetMouseLocation() - Vector2.new(0, Nav.guiInset and Nav.guiInset() or 0)
+                local p, s = tb.AbsolutePosition, tb.AbsoluteSize
+                return mp.X >= p.X and mp.X <= p.X + s.X and mp.Y >= p.Y and mp.Y <= p.Y + s.Y
+            end
+
+            local function finish()
+                setMark(false)
+                if conn then conn:Disconnect(); conn = nil end
+                if ghost then ghost:Destroy(); ghost = nil end
+                if moved then btn.BackgroundTransparency = oldTransparency end
+                busy = false
+            end
+
+            local function step()
+                if not btn.Parent or not window.Parent then finish(); return end
+                if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+                    if moved and overTrash() then pcall(Nav.putTabInTrash, btn, trashKind) end   -- let go over the Trash tab
+                    finish(); return
+                end
+                local delta = UserInputService:GetMouseLocation() - start
+                if not moved then
+                    if delta.Magnitude < THRESHOLD then return end
+                    moved, busy = true, true
+                    -- floating copy of the tab (a child of the window, so it scales like the rest of the menu)
+                    ghost = btn:Clone()
+                    ghost:SetAttribute("DyserTab", nil)
+                    ghost.Active = false
+                    ghost.AnchorPoint = Vector2.new(0, 0)
+                    ghost.Size = UDim2.fromOffset(btn.AbsoluteSize.X / scale, btn.AbsoluteSize.Y / scale)
+                    ghost.ZIndex = 300
+                    ghost.BackgroundTransparency = 0.15
+                    ghost.Parent = window
+                    btn.BackgroundTransparency = 0.65   -- the real tab is dimmed: it marks where the tab will land
+                end
+                ghost.Position = UDim2.fromOffset(startLocal.X + delta.X / scale, startLocal.Y + delta.Y / scale)
+
+                if overTrash() then setMark(true); return end   -- over the Trash tab: no reordering, the tab will go there
+                setMark(false)
+
+                -- the tab takes the slot under the center of the floating copy
+                local center = startCenter[axis] + delta[axis]
+                local list = siblingsOf(btn, axis)
+                local current = table.find(list, btn)
+                local target = 1
+                for _, b in ipairs(list) do
+                    if b ~= btn and (b.AbsolutePosition[axis] + b.AbsoluteSize[axis] / 2) < center then target = target + 1 end
+                end
+                if current and target ~= current then
+                    table.remove(list, current)
+                    table.insert(list, target, btn)
+                    for i, b in ipairs(list) do b.LayoutOrder = i end
+                end
+            end
+
+            conn = gconnect(RunService.RenderStepped, function()
+                local ok, err = pcall(step)
+                if not ok then warn("[Dyser] tab drag stopped: " .. tostring(err)); finish() end
+            end)
+        end)
+    end
+    Nav.makeTabDraggable = attach
+
+    local function scanTabs()   -- also called by Nav.refresh() after tabs were created later
+        for _, e in ipairs(Nav.topTabBtns) do attach(e.button, "X") end
+        for _, e in ipairs(Nav.rightTabBtns) do attach(e.button, "X") end
+        for _, e in ipairs(Nav.sideButtons) do attach(e.button, "Y") end   -- the built-in side list (empty unless SIDE_TABS is used)
+        -- side tabs made with AddSideTab live in one panel per top tab, named "<top tab>_SidePanel"
+        local body = window:FindFirstChild("Body")
+        if body then
+            for _, panel in ipairs(body:GetChildren()) do
+                if panel:IsA("ScrollingFrame") and panel.Name:sub(-10) == "_SidePanel" then
+                    for _, b in ipairs(panel:GetChildren()) do
+                        if b:IsA("TextButton") then attach(b, "Y") end
+                    end
+                end
+            end
+        end
+    end
+    Nav.scanTabs = scanTabs
+    scanTabs()
+end)
+
+-- ── 5. Movable functions ───────────────────────────────────────────────
+-- Hold LEFT SHIFT and drag a function: up or down to move it inside its group (the rows between two section headers), or
+-- onto a tab button (a side tab, a top tab or a right-hand tab) to move it to that tab. The tab lights up while you are
+-- over it; release the mouse to drop. Moves are recorded in History (the revert button puts the function back).
+-- While Shift is held every function is tinted so you can see that it can be moved; nothing is added to the menu otherwise.
+-- (Shift is used because sliders, inputs and buttons already use plain mouse presses.) Everything lasts for the session.
+-- It can be switched off in Settings > Layout > Move Functions. For rows created later: Nav.makeRowMovable(row, page).
+-- Note: the menu search still points a moved function to the tab it was created on.
+safe("Movable functions", function()
+    local window = screenGui:FindFirstChild("MenuWindow")
+    if not window then return end
+    local RunService = game:GetService("RunService")
+    local THRESHOLD = 6    -- pixels the mouse must move before a press turns into a drag
+    local busy = false     -- only one function can be dragged at a time
+    local movable = {}     -- registered functions: { row = Frame, page = ScrollingFrame }
+    local covers = {}      -- the tinted covers that exist while Shift is held
+
+    -- all children of a page in their display order: LayoutOrder first, then creation order (what UIListLayout does)
+    local function orderedChildren(page)
+        local list = {}
+        for i, c in ipairs(page:GetChildren()) do
+            if c:IsA("GuiObject") then table.insert(list, { obj = c, idx = i }) end
+        end
+        table.sort(list, function(a, b)
+            if a.obj.LayoutOrder ~= b.obj.LayoutOrder then return a.obj.LayoutOrder < b.obj.LayoutOrder end
+            return a.idx < b.idx
+        end)
+        local out = {}
+        for _, e in ipairs(list) do table.insert(out, e.obj) end
+        return out
+    end
+
+    -- rows start with equal LayoutOrder, so give every child its own number (same visual order) before the first move
+    local function normalize(page)
+        if page:GetAttribute("DyserOrdered") then return end
+        for i, c in ipairs(orderedChildren(page)) do c.LayoutOrder = i end
+        page:SetAttribute("DyserOrdered", true)
+    end
+
+    local function nameOf(row)
+        local l = row:FindFirstChild("Label")
+        if l and l:IsA("TextLabel") and l.Text ~= "" then return l.Text end
+        for _, d in ipairs(row:GetDescendants()) do
+            if d:IsA("TextLabel") and d.Text ~= "" then return d.Text end
+        end
+        return "function"
+    end
+
+    -- the tabs a function can be dropped on: the side tabs of the open top tab, the top tabs (they open their first side
+    -- tab) and the right-hand tabs. Info and History are not lists of functions, so they are left out.
+    local function collectTargets()
+        local list = {}
+        for _, d in ipairs(window:GetDescendants()) do
+            if d:IsA("ScrollingFrame") and d.Name:sub(-10) == "_SidePanel" then
+                local pane = window:FindFirstChild(d.Name:sub(1, -11) .. "_LeftPane", true)
+                for _, b in ipairs(d:GetChildren()) do
+                    local t = b:IsA("TextButton") and b:FindFirstChildWhichIsA("TextLabel")
+                    local pg = t and pane and pane:FindFirstChild(Nav.textOf(t) .. "Page")
+                    if pg then table.insert(list, { button = b, page = pg, name = t.Text }) end
+                end
+            end
+        end
+        for _, e in ipairs(Nav.topTabBtns) do
+            local pane = window:FindFirstChild(e.name .. "_LeftPane", true)
+            local first
+            for _, c in ipairs(pane and pane:GetChildren() or {}) do
+                if c:IsA("ScrollingFrame") and c.Name:sub(-4) == "Page" then first = c; break end
+            end
+            if first then table.insert(list, { button = e.button, page = first, name = e.name }) end
+        end
+        for _, e in ipairs(Nav.rightTabBtns) do
+            local pg = Nav.rightTabPgs[e.name]
+            if pg and Nav.subHosts and Nav.subHosts[pg] then pg = Nav.subHosts[pg]() end
+            if pg and e.name ~= "Info" and e.name ~= "History" then table.insert(list, { button = e.button, page = pg, name = e.name }) end
+        end
+        for pg, info in pairs(Nav.subPages or {}) do
+            table.insert(list, { button = info.button, page = pg, name = info.title })
+        end
+        return list
+    end
+
+    local function shown(obj)   -- the object and everything above it up to the window is visible
+        local o = obj
+        while o and o ~= window do
+            if o:IsA("GuiObject") and not o.Visible then return false end
+            o = o.Parent
+        end
+        return o == window and window.Visible
+    end
+
+    -- which tab button the mouse is over (the same way the library finds the mouse inside the window: the GUI inset is
+    -- taken off the mouse position first)
+    local function targetAt(targets, exceptPage)
+        local mp = UserInputService:GetMouseLocation() - Vector2.new(0, Nav.guiInset and Nav.guiInset() or 0)
+        for _, t in ipairs(targets) do
+            local b = t.button
+            if t.page ~= exceptPage and b.Parent and shown(b) then
+                local p, s = b.AbsolutePosition, b.AbsoluteSize
+                if mp.X >= p.X and mp.X <= p.X + s.X and mp.Y >= p.Y and mp.Y <= p.Y + s.Y then return t end
+            end
+        end
+    end
+
+    -- puts the function at the end of another tab; the History entry moves it back
+    local function moveRow(entry, target)
+        local row, from = entry.row, entry.page
+        local oldOrder = row.LayoutOrder
+        normalize(from); normalize(target.page)
+        local last = 0
+        for _, c in ipairs(target.page:GetChildren()) do
+            if c:IsA("GuiObject") then last = math.max(last, c.LayoutOrder) end
+        end
+        local function put(toPage, order)
+            row.LayoutOrder = order; row.Parent = toPage; entry.page = toPage
+        end
+        put(target.page, last + 1)
+        AddLog('Moved "' .. nameOf(row) .. '" to ' .. target.name, COLORS.accent)
+        pcall(function()
+            Dyser:AddHistory("↔ " .. nameOf(row) .. " → " .. target.name, COLORS.text, function() put(from, oldOrder) end)
+        end)
+    end
+
+    -- entry = { row, page }: drag the function up or down inside its group, or onto a tab button to move it to that tab
+    local function startDrag(entry)
+        if busy then return end
+        local row = entry.row
+        local start = UserInputService:GetMouseLocation()
+        local scale = math.max(uiScale.Scale, 0.01)
+        -- only DIFFERENCES between positions are used below, so the menu's mixed coordinate spaces do not matter
+        local startCenterY = row.AbsolutePosition.Y + row.AbsoluteSize.Y / 2
+        local startLocal = (row.AbsolutePosition - window.AbsolutePosition) / scale
+        local oldTransparency = row.BackgroundTransparency
+        local conn, ghost, ghostText, moved, targets, dropTarget, mark, markTarget
+        local hovered, hoverConns = nil, {}   -- the tab button the mouse is over, as the buttons themselves report it
+
+        local function setMark(t)   -- outline the tab the function would land on
+            if t == markTarget then return end
+            if mark then mark:Destroy(); mark = nil end
+            markTarget = t
+            if t then
+                mark = Instance.new("UIStroke"); mark.Name = "DyserDropMark"; mark.Color = COLORS.accent; mark.Thickness = 2
+                mark.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; mark.Parent = t.button
+            end
+            if ghostText then ghostText.Text = t and (nameOf(row) .. "  →  " .. t.name) or nameOf(row) end
+        end
+
+        local function finish()
+            setMark(nil)
+            for _, c in ipairs(hoverConns) do c:Disconnect() end
+            hoverConns = {}
+            if conn then conn:Disconnect(); conn = nil end
+            if ghost then ghost:Destroy(); ghost = nil end
+            if moved then row.BackgroundTransparency = oldTransparency end
+            busy = false
+        end
+
+        local function step()
+            if not row.Parent or not window.Parent or Nav.movingEnabled == false then finish(); return end
+            if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+                if moved and dropTarget then pcall(moveRow, entry, dropTarget) end   -- released over a tab: move it there
+                finish(); return
+            end
+            local delta = UserInputService:GetMouseLocation() - start
+            if not moved then
+                if delta.Magnitude < THRESHOLD then return end
+                moved, busy = true, true
+                targets = collectTargets()
+                for _, tg in ipairs(targets) do
+                    table.insert(hoverConns, tg.button.MouseEnter:Connect(function() hovered = tg end))
+                    table.insert(hoverConns, tg.button.MouseLeave:Connect(function() if hovered == tg then hovered = nil end end))
+                end
+                -- floating label that follows the mouse (a plain frame: copying the real row would copy its widgets)
+                ghost = Instance.new("Frame")
+                ghost.Size = UDim2.fromOffset(row.AbsoluteSize.X / scale, row.AbsoluteSize.Y / scale)
+                ghost.BackgroundColor3 = Color3.fromRGB(18, 18, 22); ghost.BackgroundTransparency = 0.05
+                ghost.BorderSizePixel = 0; ghost.Active = false; ghost.ZIndex = 300
+                corner(ghost, 4); stroke(ghost, COLORS.accent, 1.5, 0.1)
+                ghostText = label(ghost, "TextLabel", { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0), Text = nameOf(row),
+                    TextSize = RS.f(12), Font = FONTS.bold, TextColor3 = COLORS.accent, TextTruncate = Enum.TextTruncate.AtEnd })
+                ghost.Parent = window
+                row.BackgroundTransparency = 0.7   -- the real row is dimmed: it marks where the function will land
+            end
+            ghost.Position = UDim2.fromOffset(startLocal.X + delta.X / scale, startLocal.Y + delta.Y / scale)
+
+            dropTarget = (hovered and hovered.page ~= entry.page and shown(hovered.button)) and hovered or targetAt(targets, entry.page)
+            setMark(dropTarget)
+            if dropTarget then return end   -- over a tab: no reordering, the function will move there
+
+            -- the function takes the slot under the floating label, but only inside its own group of movable rows
+            local page = entry.page
+            normalize(page)
+            local ordered = orderedChildren(page)
+            local idx = table.find(ordered, row)
+            if not idx then return end
+            local s, e = idx, idx
+            while s > 1 and ordered[s - 1]:GetAttribute("DyserRow") and ordered[s - 1].Visible do s = s - 1 end
+            while e < #ordered and ordered[e + 1]:GetAttribute("DyserRow") and ordered[e + 1].Visible do e = e + 1 end
+            local center = startCenterY + delta.Y
+            local target = s
+            for i = s, e do
+                local r = ordered[i]
+                if r ~= row and (r.AbsolutePosition.Y + r.AbsoluteSize.Y / 2) < center then target = target + 1 end
+            end
+            if target ~= idx then
+                table.remove(ordered, idx)
+                table.insert(ordered, target, row)
+                for i = s, e do ordered[i].LayoutOrder = i end
+            end
+        end
+
+        conn = gconnect(RunService.RenderStepped, function()
+            local ok, err = pcall(step)
+            if not ok then warn("[Dyser] function drag stopped: " .. tostring(err)); finish() end
+        end)
+    end
+
+    local function shiftDown() return UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) end
+
+    local function hideCovers()
+        for c in pairs(covers) do c:Destroy() end
+        covers = {}
+    end
+    Nav.hideMoveCovers = hideCovers
+    local function showCovers()
+        if next(covers) or Nav.movingEnabled == false then return end
+        for _, m in ipairs(movable) do
+            local row = m.row
+            if row.Parent then
+                -- a transparent button over the function: it takes the press, so the slider / box / button under it is not touched
+                local c = Instance.new("TextButton")
+                c.Name = "DyserMoveCover"; c.Size = UDim2.new(1, 0, 1, 0); c.Text = ""
+                c.BackgroundColor3 = COLORS.accent; c.BackgroundTransparency = 0.9; c.BorderSizePixel = 0
+                c.AutoButtonColor = false; c.ZIndex = 50
+                corner(c, 4)
+                c.MouseEnter:Connect(function() c.BackgroundTransparency = 0.75 end)
+                c.MouseLeave:Connect(function() c.BackgroundTransparency = 0.9 end)
+                c.InputBegan:Connect(function(input)
+                    if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+                    if not shiftDown() or Nav.movingEnabled == false then hideCovers(); return end   -- Shift was released without us noticing
+                    startDrag(m)
+                end)
+                c.Parent = row
+                covers[c] = true
+            end
+        end
+    end
+    gconnect(UserInputService.InputBegan, function(input)
+        if input.KeyCode == Enum.KeyCode.LeftShift and screenGui.Enabled then showCovers() end
+    end)
+    gconnect(UserInputService.InputEnded, function(input)
+        if input.KeyCode == Enum.KeyCode.LeftShift then hideCovers() end
+    end)
+
+    local function attachRow(row, page)
+        if row:GetAttribute("DyserRow") then return end
+        row:SetAttribute("DyserRow", true)
+        table.insert(movable, { row = row, page = page })
+    end
+    Nav.makeRowMovable = attachRow
+    Nav.setRowPage = function(row, page)   -- a function was moved by other code (the Trash tab): tell the drag code where it is
+        for _, m in ipairs(movable) do if m.row == row then m.page = page end end
+    end
+
+    local function scanRows()   -- also called by Nav.refresh() after tabs were created later
+        -- every function page ("<name>Page"): the right-hand tabs and the pages of your side tabs. Info and History are not lists of functions.
+        for _, d in ipairs(window:GetDescendants()) do
+            if d:IsA("ScrollingFrame") and d.Name:sub(-4) == "Page" and d.Name ~= "InfoPage" and d.Name ~= "HistoryPage" then
+                for _, c in ipairs(d:GetChildren()) do
+                    if c:IsA("Frame") and c.Active then attachRow(c, d) end
+                end
+            end
+        end
+    end
+    Nav.scanRows = scanRows
+    scanRows()
+end)
+
+-- ── 6. Hints ───────────────────────────────────────────────────────────
+-- Rest the mouse on a tab or a function for a moment to see what it does. To add or change a hint, edit HINTS below
+-- (the key is the name shown in the menu) or call Nav.setHint("Name", "text"). Nav.applyHints() attaches hints to
+-- anything that was created after this point.
+safe("Hints", function()
+    local HINTS = {
+        -- tabs
+        ["Info"] = "Information about you, your character, this game and server, and your device.",
+        ["Trash"] = "A place for functions and tabs you do not like: pick them from the lists in this tab, or drag them onto it (functions with Left Shift held).",
+        ["Settings"] = "Menu hotkey, size, window behavior, rejoin, server hop, stats window, hints, moving functions and sound.",
+        ["History"] = "Everything you changed in the menu. Press Revert next to an entry to undo it.",
+        ["Themes"] = "Colors, transparency, rainbow and text sizes of the menu.",
+        ["Cursor"] = "Settings of the custom cursor that is shown over the menu.",
+
+        -- Themes
+        ["Bubble Theme"] = "Turns on the decorative bubbles on buttons and tabs.",
+        ["Solid Theme"] = "Turns the bubbles off for a flat, solid look.",
+        ["Accent Color (Buttons, etc.)"] = "The main color of the menu: buttons, tabs, borders and effects.",
+        ["Text Color (Global)"] = "Color of most of the text in the menu.",
+        ["Window Background"] = "Background color of the menu window.",
+        ["Panel Color"] = "Color of the side panel.",
+        ["Panel2 Color"] = "Color of the top bar and other secondary panels.",
+        ["Scrollbar Color"] = "Color of the scrollbars.",
+        ["Rainbow Accent (title, buttons, etc.)"] = "Makes the main menu color cycle through all colors.",
+        ["Rainbow Speed"] = "How fast the rainbow colors change.",
+        ["Cursor Rainbow Speed"] = "How fast the rainbow colors of the cursor change.",
+        ["Window BG"] = "Transparency of the window background (right = more see-through).",
+        ["TopBar"] = "Transparency of the top bar.",
+        ["Side Panel"] = "Transparency of the side panel.",
+        ["Top Tabs Size"] = "Text size of the top tabs.",
+        ["Side Tabs Size"] = "Text size of the side tabs.",
+        ["Copy / Save Buttons Size"] = "Text size of copy / save buttons.",
+        ["Regular Buttons Size"] = "Text size of regular buttons.",
+        ["Slider Text Size"] = "Text size of slider names and values.",
+        ["Input Fields Size"] = "Text size of text boxes.",
+        ["Palette Text Size"] = "Text size inside color pickers.",
+        ["Other Text Size"] = "Text size of all other labels.",
+
+        -- Settings
+        ["Open / Close Menu"] = "Click the button, then press the key that should open and close the menu. Escape or Backspace clears it.",
+        ["Size"] = "Makes the whole menu bigger or smaller, on top of the automatic scale for your screen.",
+        ["Allow Off-Screen Drag"] = "On: the menu can be dragged partly outside the screen. Off: it always stays fully inside.",
+        ["Rejoin"] = "Rejoins this game: the same server if other players are in it, otherwise a fresh server.",
+        ["Stats Window"] = "Shows FPS, ping, time and session time in the top-left corner.",
+        ["Hop To"] = "Which free server Server Hop picks: a random one, the emptiest or the fullest.",
+        ["Server Hop"] = "Leaves this server and joins another public server of this game that is not full.",
+        ["Move Functions"] = "On: hold Left Shift and drag a function to move it, or drop it on a tab. Off: nothing can be moved.",
+        ["Language"] = "Language of all the texts of the menu.",
+        ["Console Output (F9)"] = "Show console messages: errors and notes of the menu are printed to the F9 console. Off = the console stays quiet.",
+        ["Show Hints"] = "On: resting the mouse on a tab or function shows what it does. Off: all hints are hidden.",
+        ["Sound Enabled"] = "Turns the menu sounds on or off.",
+        ["Volume"] = "Volume of the menu sounds.",
+
+        -- Cursor
+        ["Enable Cursor"] = "Shows the custom cursor while the mouse is over the menu.",
+        ["Cursor Style"] = "Choose one of the distinct cursor designs.",
+        ["Spin"] = "Turns cursor rotation on or off.",
+        ["Spin Direction"] = "Choose clockwise, counter-clockwise, or opposite rotation for alternating parts.",
+        ["Spin Speed"] = "Controls rotation speed.",
+        ["Rainbow"] = "Cycles the cursor through colors.",
+        ["Rainbow Speed"] = "Controls how quickly the cursor changes color.",
+        ["Cursor Color"] = "Sets the cursor color when Rainbow is off.",
+    }
+    local done = setmetatable({}, { __mode = "k" })   -- elements that already have a hint
+    local function hint(inst, name)
+        local text = name and HINTS[name]
+        if text and inst and not done[inst] then done[inst] = true; addTT(inst, text) end
+    end
+    local function firstText(inst)
+        local l = inst:FindFirstChild("Label")
+        if l and l:IsA("TextLabel") and l.Text ~= "" then return Nav.textOf(l) end
+        for _, d in ipairs(inst:GetDescendants()) do
+            if d:IsA("TextLabel") and d.Text ~= "" then return Nav.textOf(d) end
+        end
+    end
+
+    local function apply()
+        for _, e in ipairs(Nav.topTabBtns) do hint(e.button, e.name) end
+        for _, e in ipairs(Nav.rightTabBtns) do hint(e.button, e.name) end
+        local window = screenGui:FindFirstChild("MenuWindow")
+        if not window then return end
+        -- side tabs made with AddSideTab: one panel per top tab ("<top tab>_SidePanel")
+        local body = window:FindFirstChild("Body")
+        if body then
+            for _, panel in ipairs(body:GetChildren()) do
+                if panel:IsA("ScrollingFrame") and panel.Name:sub(-10) == "_SidePanel" then
+                    for _, b in ipairs(panel:GetChildren()) do
+                        if b:IsA("TextButton") then hint(b, firstText(b)) end
+                    end
+                end
+            end
+        end
+        -- functions: the rows of every function page
+        for _, d in ipairs(window:GetDescendants()) do
+            if d:IsA("ScrollingFrame") and d.Name:sub(-4) == "Page" and d.Name ~= "InfoPage" and d.Name ~= "HistoryPage" then
+                for _, c in ipairs(d:GetChildren()) do
+                    if c:IsA("Frame") then hint(c, firstText(c)) end
+                end
+            end
+        end
+    end
+    Nav.setHint = function(name, text) HINTS[name] = text end
+    Nav.getHint = function(name) local h = HINTS[name]; return h and (Nav.tr and Nav.tr(h) or h) or nil end   -- used by the search
+    Nav.applyHints = apply
+    apply()
+end)
+
+
+-- ── 7. Search ──────────────────────────────────────────────────────────
+-- The search box of the menu (the first module has none; its frame is made here). The list of searchable things is built from what is in the menu AT THE
+-- MOMENT YOU SEARCH, so a function you moved to another tab is found in its new place. It finds functions, sections, tabs
+-- and the lines of the Info tab, and understands:
+--   * several words, in any order ("visual jump"): every word has to match something (the name, the text next to it, the
+--     hint, or the tab it is on)
+--   * the beginning of a word ("rej" finds Rejoin), a part of a word, and a small typo ("sever hop")
+-- Results are sorted by how well they match. Click a result (or press Enter for the first one, Up / Down to choose,
+-- Escape to clear): the menu opens the right tab, scrolls to the function and makes it flash.
+-- Opening tabs is done here, by repeating what the first module does when a tab button is clicked (right, top and side
+-- tabs); the real buttons are pressed with the executor's firesignal / getconnections only if that fails.
+safe("Search", function()
+    local window = screenGui:FindFirstChild("MenuWindow")
+    if not window then return end
+    local RunService = game:GetService("RunService")
+    local MAX_RESULTS = 8
+
+    -- the frame of the box goes under the tab bar of the right-hand panel (the first module leaves that strip free)
+    local frame
+    local rightPane = window:FindFirstChild("RightPane", true)
+    local rightTop
+    for _, c in ipairs(rightPane and rightPane:GetChildren() or {}) do
+        if c:IsA("Frame") and c:FindFirstChildWhichIsA("ScrollingFrame") then rightTop = c; break end
+    end
+    if not rightTop then warn("[Dyser] Search: the right-hand panel was not found."); return end
+    -- an older first module may still have its own box there: it is hidden and replaced by this one
+    for _, d in ipairs(rightTop:GetDescendants()) do
+        if d:IsA("TextBox") and d.PlaceholderText == "Search elements..." then
+            frame = d.Parent
+            d.Visible = false
+            for _, c in ipairs(frame:GetChildren()) do
+                if c:IsA("TextButton") then c.Visible = false end
+            end
+            break
+        end
+    end
+    if not frame then
+        frame = Instance.new("Frame", rightTop)
+        frame.Position = UDim2.fromOffset(5, 29); frame.Size = UDim2.new(1, -10, 0, 22)
+        frame.BackgroundColor3 = Color3.fromRGB(8, 8, 9); frame.BorderSizePixel = 0
+        corner(frame, 4); stroke(frame, COLORS.lineLight, 1, 0.15)
+        label(frame, "TextLabel", { Size = UDim2.fromOffset(22, 22), Text = "🔍", TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Center, Category = "Labels" })
+    end
+
+    -- ---------- text helpers ----------
+    local function norm(s) return (tostring(s):lower():gsub("%p", " ")) end
+    local function tokens(s)
+        local t = {}
+        for w in norm(s):gmatch("%S+") do t[#t + 1] = w end
+        return t
+    end
+    local function lev(a, b)   -- the number of single-letter edits between two words
+        local la, lb = #a, #b
+        if math.abs(la - lb) > 2 then return 3 end
+        local prev = {}
+        for j = 0, lb do prev[j] = j end
+        for i = 1, la do
+            local cur = { [0] = i }
+            for j = 1, lb do
+                local cost = (a:byte(i) == b:byte(j)) and 0 or 1
+                cur[j] = math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            end
+            prev = cur
+        end
+        return prev[lb]
+    end
+    local function wordScore(q, list, fuzzy)   -- how well one typed word matches the best word of a list
+        local best = 0
+        for _, t in ipairs(list) do
+            local s = 0
+            if t == q then s = 100
+            elseif t:sub(1, #q) == q then s = 80
+            elseif #q >= 2 and t:find(q, 1, true) then s = 50
+            elseif fuzzy and #q >= 4 and lev(q, t) <= 1 then s = 40
+            elseif fuzzy and #q >= 4 and #t > #q and lev(q, t:sub(1, #q)) <= 1 then s = 30 end
+            if s > best then best = s end
+        end
+        return best
+    end
+
+    local function nameOf(row)
+        local l = row:FindFirstChild("Label")
+        if l and l:IsA("TextLabel") and l.Text ~= "" then return l.Text end
+        for _, d in ipairs(row:GetDescendants()) do
+            if d:IsA("TextLabel") and d.Text ~= "" then return d.Text end
+        end
+    end
+
+    -- ---------- the index: everything that is in the menu right now ----------
+    local function buildIndex()
+        local list = {}
+        local function add(e)
+            e.nameN = norm(e.name)
+            e.nameT = tokens(e.name)
+            e.extraT = tokens(e.extra or "")
+            e.locT = tokens(e.loc)
+            e.hintT = tokens((Nav.getHint and Nav.getHint(Nav.en(e.name))) or "")
+            list[#list + 1] = e
+        end
+        local function topButton(name)
+            for _, e in ipairs(Nav.topTabBtns) do if e.name == name then return e.button end end
+        end
+        local function sideButton(top, sideName)
+            local panel = window:FindFirstChild(top .. "_SidePanel", true)
+            for _, b in ipairs(panel and panel:GetChildren() or {}) do
+                local t = b:IsA("TextButton") and b:FindFirstChildWhichIsA("TextLabel")
+                if t and Nav.textOf(t) == sideName then return b end
+            end
+        end
+        local function rightButton(name)
+            for _, e in ipairs(Nav.rightTabBtns) do if e.name == name then return e.button end end
+        end
+
+        -- tabs
+        for _, e in ipairs(Nav.topTabBtns) do
+            if e.button.Visible then add({ name = e.name, loc = "Top tab", kind = "tab", dest = { kind = "top", button = e.button, name = e.name } }) end
+        end
+        for _, e in ipairs(Nav.rightTabBtns) do
+            add({ name = e.name, loc = "Right tab", kind = "tab", dest = { kind = "right", button = e.button, name = e.name } })
+        end
+        for _, d in ipairs(window:GetDescendants()) do
+            if d:IsA("ScrollingFrame") and d.Name:sub(-10) == "_SidePanel" then
+                local top = d.Name:sub(1, -11)
+                for _, b in ipairs(d:GetChildren()) do
+                    local t = b:IsA("TextButton") and b:FindFirstChildWhichIsA("TextLabel")
+                    if t and b.Visible then add({ name = t.Text, loc = top, kind = "tab", dest = { kind = "side", top = topButton(top), side = b, topName = top, sideName = Nav.textOf(t) } }) end
+                end
+            end
+        end
+
+        -- functions, sections and info lines of every page
+        for _, page in ipairs(window:GetDescendants()) do
+            if page:IsA("ScrollingFrame") and page.Name:sub(-4) == "Page" and page.Name ~= "HistoryPage" then
+                local loc, dest
+                if page.Parent and page.Parent.Name:sub(-9) == "_LeftPane" then
+                    local top, side = page.Parent.Name:sub(1, -10), page.Name:sub(1, -5)
+                    loc = top .. " ▸ " .. side
+                    dest = { kind = "side", top = topButton(top), side = sideButton(top, side), topName = top, sideName = side }
+                elseif Nav.subPages and Nav.subPages[page] then
+                    local info = Nav.subPages[page]
+                    loc = info.tab .. " ▸ " .. info.title
+                    dest = { kind = "right", button = rightButton(info.tab), name = info.tab, sub = info }
+                    add({ name = info.title, loc = info.tab, kind = "tab", dest = dest })
+                elseif page.Parent and page.Parent.Name == "RightPane" then
+                    local name = page.Name:sub(1, -5)
+                    loc = name
+                    dest = { kind = "right", button = rightButton(name), name = name }
+                end
+                if loc and dest then
+                    local isInfo = page.Name == "InfoPage"
+                    for _, row in ipairs(page:GetChildren()) do
+                        local name = row:IsA("Frame") and nameOf(row)
+                        if name then
+                            local extra = {}
+                            for _, d in ipairs(row:GetDescendants()) do
+                                if d:IsA("TextLabel") and d.Text ~= "" and d.Text ~= name and d.AnchorPoint.X ~= 1
+                                    and not tonumber(d.Text) and #extra < 5 then
+                                    extra[#extra + 1] = d.Text
+                                end
+                            end
+                            add({ name = name, extra = table.concat(extra, " "), loc = loc,
+                                kind = isInfo and "info" or (row.Active and "function" or "section"),
+                                row = row, page = page, dest = dest })
+                        end
+                    end
+                end
+            end
+        end
+        return list
+    end
+
+    local cache, cacheTime = nil, 0
+    local function index()
+        if not cache or os.clock() - cacheTime > 1 then cache, cacheTime = buildIndex(), os.clock() end
+        return cache
+    end
+
+    local function search(query)
+        local q = norm(query):match("^%s*(.-)%s*$")
+        local words = tokens(q)
+        if #words == 0 then return {} end
+        local found = {}
+        for _, e in ipairs(index()) do
+            local total = 0
+            for _, w in ipairs(words) do
+                local s = math.max(3 * wordScore(w, e.nameT, true), 2 * wordScore(w, e.extraT, true),
+                    1.5 * wordScore(w, e.locT, true), 1 * wordScore(w, e.hintT, false))
+                if s == 0 then total = 0; break end
+                total = total + s
+            end
+            if total > 0 then
+                if e.nameN:match("^%s*(.-)%s*$") == q then total = total + 300
+                elseif e.nameN:sub(1, #q) == q then total = total + 120 end
+                if e.kind == "function" then total = total + 5 end
+                found[#found + 1] = { e = e, score = total }
+            end
+        end
+        table.sort(found, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.e.name < b.e.name
+        end)
+        local out = {}
+        for i = 1, math.min(#found, MAX_RESULTS) do out[i] = found[i].e end
+        return out, #found
+    end
+
+    -- ---------- going to a result ----------
+    local function press(btn)   -- presses a real button of the menu, so the library does all the switching itself
+        if not btn then return false end
+        if typeof(firesignal) == "function" and pcall(firesignal, btn.MouseButton1Click) then return true end
+        if typeof(getconnections) == "function" then
+            local ok = pcall(function()
+                for _, c in ipairs(getconnections(btn.MouseButton1Click)) do c:Fire() end
+            end)
+            if ok then return true end
+        end
+        return false
+    end
+
+    local function flash(row)
+        local f = Instance.new("Frame")
+        f.Name = "DyserFlash"; f.Size = UDim2.new(1, 0, 1, 0); f.BorderSizePixel = 0; f.Active = false; f.ZIndex = 80
+        f.BackgroundColor3 = COLORS.accent; f.BackgroundTransparency = 0.5
+        corner(f, 4)
+        local outline = stroke(f, COLORS.accent, 2, 0)
+        f.Parent = row
+        local info = TweenInfo.new(2.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        TweenService:Create(f, info, { BackgroundTransparency = 1 }):Play()
+        local t = TweenService:Create(outline, info, { Transparency = 1 })
+        t.Completed:Connect(function() f:Destroy() end)
+        t:Play()
+    end
+
+    local function reveal(e)   -- show the row (open its section if it is closed) and scroll the page to it
+        local row, page = e.row, e.page
+        if not row.Visible then
+            local ordered = {}
+            for i, c in ipairs(page:GetChildren()) do
+                if c:IsA("GuiObject") then ordered[#ordered + 1] = { obj = c, idx = i } end
+            end
+            table.sort(ordered, function(a, b)
+                if a.obj.LayoutOrder ~= b.obj.LayoutOrder then return a.obj.LayoutOrder < b.obj.LayoutOrder end
+                return a.idx < b.idx
+            end)
+            local at
+            for i, o in ipairs(ordered) do if o.obj == row then at = i; break end end
+            for i = (at or 1) - 1, 1, -1 do   -- the closest section header above it: open it if it is collapsed
+                local header = ordered[i].obj
+                if header:GetAttribute("DyserSection") then
+                    if Nav.expandSection then Nav.expandSection(header, true) end
+                    break
+                end
+                local arrow = header:IsA("Frame") and header:FindFirstChildWhichIsA("TextButton")
+                if arrow and (arrow.Text == "^" or arrow.Text == ">") then   -- a section of an older setup: its own arrow
+                    if arrow.Text == ">" then press(arrow) end
+                    break
+                end
+            end
+            row.Visible = true
+        end
+        local scale = math.max(uiScale.Scale, 0.01)
+        local y = (row.AbsolutePosition.Y - page.AbsolutePosition.Y) / scale + page.CanvasPosition.Y
+        page.CanvasPosition = Vector2.new(0, math.max(0, y - 40))
+    end
+
+    -- Opening a tab: the same steps the first module runs when you click the tab button (its own functions are private, so
+    -- the steps are repeated here using the menu's parts and the shared Nav table).
+    local function selectRightTab(name)
+        local target
+        for _, e in ipairs(Nav.rightTabBtns) do if e.name == name then target = e end end
+        local page = target and Nav.rightTabPgs[name]
+        if not page then return false end
+        for _, e in ipairs(Nav.rightTabBtns) do
+            e.button.BackgroundColor3 = Color3.fromRGB(8, 8, 9)
+            if e.label then e.label.TextColor3 = COLORS.text end
+        end
+        Nav.selectedRight = target.button
+        target.button.BackgroundColor3 = COLORS.accent
+        if target.label then target.label.TextColor3 = COLORS.white end
+        for _, p in pairs(Nav.rightTabPgs) do p.Visible = false end
+        page.Visible = true
+        return true
+    end
+
+    local function selectTopTab(name)
+        local target
+        for _, e in ipairs(Nav.topTabBtns) do if e.name == name then target = e end end
+        local panel = window:FindFirstChild(name .. "_SidePanel", true)
+        local pane = window:FindFirstChild(name .. "_LeftPane", true)
+        if not (target and panel and pane) then return false end
+        -- hide the library's own panels and the panels of every other top tab, show this one's
+        local own = window:FindFirstChild("Side", true); if own then own.Visible = false end
+        local ownPane = window:FindFirstChild("LeftPane", true); if ownPane then ownPane.Visible = false end
+        for _, d in ipairs(window:GetDescendants()) do
+            if d:IsA("GuiObject") and (d.Name:sub(-10) == "_SidePanel" or d.Name:sub(-9) == "_LeftPane") then d.Visible = false end
+        end
+        panel.Visible = true; pane.Visible = true
+        for _, e in ipairs(Nav.topTabBtns) do
+            e.button.BackgroundColor3 = Color3.fromRGB(8, 8, 9)
+            if e.label then e.label.TextColor3 = COLORS.text end
+        end
+        Nav.selectedTop = target.button
+        target.button.BackgroundColor3 = COLORS.accent
+        if target.label then target.label.TextColor3 = COLORS.white end
+        if Nav.sideBottomBtn then Nav.sideBottomBtn.Visible = false end
+        return true
+    end
+
+    local hooked = setmetatable({}, { __mode = "k" })
+    local function selectSideTab(topName, sideName)
+        if not selectTopTab(topName) then return false end
+        local panel = window:FindFirstChild(topName .. "_SidePanel", true)
+        local pane = window:FindFirstChild(topName .. "_LeftPane", true)
+        local chosen
+        for _, b in ipairs(panel:GetChildren()) do
+            local t = b:IsA("TextButton") and b:FindFirstChildWhichIsA("TextLabel")
+            local page = t and pane:FindFirstChild(Nav.textOf(t) .. "Page")
+            if page then
+                local strokes = {}   -- the button has two outlines: the plain one, then the accent one for the selected state
+                for _, c in ipairs(b:GetChildren()) do if c:IsA("UIStroke") then strokes[#strokes + 1] = c end end
+                local active = strokes[2]
+                if Nav.textOf(t) == sideName then
+                    chosen = { button = b, page = page, label = t }
+                    TweenService:Create(b, TweenInfo.new(.15), { BackgroundColor3 = COLORS.accent }):Play()
+                    if active then TweenService:Create(active, TweenInfo.new(.15), { Transparency = 0 }):Play() end
+                else
+                    TweenService:Create(b, TweenInfo.new(.15), { BackgroundColor3 = Color3.fromRGB(17, 17, 18) }):Play()
+                    if active then TweenService:Create(active, TweenInfo.new(.15), { Transparency = 1 }):Play() end
+                    page.Visible = false
+                end
+            end
+        end
+        if not chosen then return false end
+        chosen.page.Visible = true
+        -- the library repaints a button dark when the mouse leaves it unless it knows the button is selected; it does not
+        -- know about this selection, so the selected look is put back a moment later
+        if not hooked[chosen.button] then
+            hooked[chosen.button] = true
+            chosen.button.MouseLeave:Connect(function()
+                task.delay(0.2, function()
+                    if chosen.page.Visible and chosen.button.Parent then
+                        chosen.button.BackgroundColor3 = COLORS.accent
+                        chosen.label.TextColor3 = COLORS.white
+                    end
+                end)
+            end)
+        end
+        return true
+    end
+
+    Nav.selectTopTab = selectTopTab     -- used by the Trash tab to open another tab when the open one is put away
+    Nav.selectSideTab = selectSideTab
+    Nav.selectRightTab = selectRightTab
+
+    local function goTo(e)
+        task.spawn(function()
+            local d, ok = e.dest, false
+            if d.kind == "side" then ok = selectSideTab(d.topName, d.sideName)
+            elseif d.kind == "top" then ok = selectTopTab(d.name)
+            else ok = selectRightTab(d.name) end
+            if ok then playsfx("click") end
+            if not ok then   -- last resort: press the real buttons (needs the executor's firesignal / getconnections)
+                if d.kind == "side" then
+                    ok = true
+                    if Nav.selectedTop ~= d.top then ok = press(d.top) end
+                    ok = press(d.side) and ok
+                else
+                    ok = press(d.button)
+                end
+            end
+            if ok and d.sub then d.sub.select() end
+            if not ok then
+                AddLog('"' .. e.name .. '" is in ' .. e.loc .. " - open that tab to see it", COLORS.accent)
+                return
+            end
+            if e.row then
+                RunService.RenderStepped:Wait(); RunService.RenderStepped:Wait()   -- let the page lay itself out
+                pcall(reveal, e)
+                flash(e.row)
+            end
+        end)
+    end
+
+    -- ---------- the box and the list of results ----------
+    local box = label(frame, "TextBox", { Size = UDim2.new(1, -46, 1, 0), Position = UDim2.fromOffset(22, 0),
+        Text = "", TextSize = 12, Font = Enum.Font.Code, ClearTextOnFocus = false, Category = "Inputs" })
+    box.PlaceholderText = "Search anything..."; box.PlaceholderColor3 = COLORS.muted
+    bindCursorHover(box)
+    local clear = label(frame, "TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -3, 0.5, 0),
+        Size = UDim2.fromOffset(20, 18), BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(20, 20, 22),
+        Text = "X", TextSize = 11, TextColor3 = COLORS.muted, Font = FONTS.bold, AutoButtonColor = false, Category = "Buttons" })
+    corner(clear, 3); stroke(clear, COLORS.line, 1, 0.2); bindCursorHover(clear)
+    clear.Visible = false
+
+    local panel = Instance.new("Frame")
+    panel.Name = "DyserSearchResults"; panel.Visible = false; panel.ZIndex = 200; panel.Active = true
+    panel.AutomaticSize = Enum.AutomaticSize.Y; panel.Size = UDim2.fromOffset(200, 0)
+    panel.BackgroundColor3 = Color3.fromRGB(10, 10, 13); panel.BorderSizePixel = 0
+    corner(panel, 4); Track.Stroke(stroke(panel, COLORS.accent, 1, 0.3))
+    local list = Instance.new("UIListLayout", panel); list.SortOrder = Enum.SortOrder.LayoutOrder
+    local panelPad = Instance.new("UIPadding", panel)
+    panelPad.PaddingTop = UDim.new(0, 3); panelPad.PaddingBottom = UDim.new(0, 3)
+    panel.Parent = window
+
+    local results, selected, overPanel, lastTotal = {}, 1, false, 0
+    panel.MouseEnter:Connect(function() overPanel = true end)
+    panel.MouseLeave:Connect(function() overPanel = false end)
+
+    local function closeResults() panel.Visible = false; overPanel = false end
+
+    local function place()
+        local scale = math.max(uiScale.Scale, 0.01)
+        local p = (frame.AbsolutePosition - window.AbsolutePosition) / scale
+        local s = frame.AbsoluteSize / scale
+        panel.Position = UDim2.fromOffset(p.X, p.Y + s.Y + 3)
+        panel.Size = UDim2.fromOffset(s.X, 0)
+    end
+
+    local function render(total)
+        for _, c in ipairs(panel:GetChildren()) do
+            if c:IsA("GuiObject") then c:Destroy() end
+        end
+        if box.Text:match("^%s*$") then closeResults(); return end
+        place(); panel.Visible = true
+        if #results == 0 then
+            local none = Instance.new("TextLabel", panel)
+            none.Size = UDim2.new(1, 0, 0, 26); none.BackgroundTransparency = 1; none.ZIndex = 201
+            none.Text = "  Nothing found"; none.TextColor3 = COLORS.muted; none.Font = Enum.Font.Code; none.TextSize = 12
+            none.TextXAlignment = Enum.TextXAlignment.Left
+            return
+        end
+        for i, e in ipairs(results) do
+            local b = Instance.new("TextButton", panel)
+            b.LayoutOrder = i; b.Size = UDim2.new(1, 0, 0, 26); b.BorderSizePixel = 0; b.Text = ""; b.AutoButtonColor = false
+            b.BackgroundColor3 = COLORS.accent; b.BackgroundTransparency = (i == selected) and 0.75 or 1; b.ZIndex = 201
+            local n = Instance.new("TextLabel", b)
+            n.Position = UDim2.fromOffset(8, 0); n.Size = UDim2.new(0.55, -8, 1, 0); n.BackgroundTransparency = 1; n.ZIndex = 202
+            n.Text = e.name; n.TextColor3 = COLORS.text; n.Font = FONTS.bold; n.TextSize = 12
+            n.TextXAlignment = Enum.TextXAlignment.Left; n.TextTruncate = Enum.TextTruncate.AtEnd
+            local w = Instance.new("TextLabel", b)
+            w.AnchorPoint = Vector2.new(1, 0); w.Position = UDim2.new(1, -8, 0, 0); w.Size = UDim2.new(0.45, -8, 1, 0)
+            w.BackgroundTransparency = 1; w.ZIndex = 202
+            w.Text = e.loc .. "  ·  " .. e.kind; w.TextColor3 = COLORS.muted; w.Font = Enum.Font.Code; w.TextSize = 10
+            w.TextXAlignment = Enum.TextXAlignment.Right; w.TextTruncate = Enum.TextTruncate.AtEnd
+            b.MouseEnter:Connect(function() selected = i; for j, s in ipairs(panel:GetChildren()) do
+                if s:IsA("TextButton") then s.BackgroundTransparency = (s.LayoutOrder == i) and 0.75 or 1 end end end)
+            b.MouseButton1Click:Connect(function()
+                playsfx("click"); closeResults(); box:ReleaseFocus(); goTo(e)
+            end)
+        end
+        if total and total > #results then
+            local more = Instance.new("TextLabel", panel)
+            more.LayoutOrder = 99; more.Size = UDim2.new(1, 0, 0, 18); more.BackgroundTransparency = 1; more.ZIndex = 201
+            more.Text = string.format("  + %d more - type more to narrow it down", total - #results)
+            more.TextColor3 = COLORS.muted; more.Font = Enum.Font.Code; more.TextSize = 10
+            more.TextXAlignment = Enum.TextXAlignment.Left
+        end
+    end
+
+    local function refresh()
+        clear.Visible = box.Text ~= ""
+        local total
+        results, total = search(box.Text)
+        lastTotal = total or 0
+        selected = 1
+        render(lastTotal)
+    end
+    box:GetPropertyChangedSignal("Text"):Connect(refresh)
+    box.Focused:Connect(function() cache = nil; if box.Text ~= "" then refresh() end end)   -- rebuild the index: the menu may have changed
+    box.FocusLost:Connect(function(enter)
+        if enter and results[selected] then
+            playsfx("click"); local e = results[selected]; closeResults(); goTo(e)
+            return
+        end
+        task.delay(0.25, function()   -- a moment to let a click on a result go through
+            if not box:IsFocused() and not overPanel then closeResults() end
+        end)
+    end)
+    clear.MouseButton1Click:Connect(function() playsfx("click"); box.Text = ""; closeResults() end)
+
+    gconnect(UserInputService.InputBegan, function(input)
+        if not box:IsFocused() or not panel.Visible then return end
+        if input.KeyCode == Enum.KeyCode.Down and #results > 0 then selected = math.min(#results, selected + 1); render(lastTotal)
+        elseif input.KeyCode == Enum.KeyCode.Up and #results > 0 then selected = math.max(1, selected - 1); render(lastTotal)
+        elseif input.KeyCode == Enum.KeyCode.Escape then box.Text = ""; box:ReleaseFocus() end
+    end)
+    screenGui:GetPropertyChangedSignal("Enabled"):Connect(function() if not screenGui.Enabled then closeResults() end end)
+    window:GetPropertyChangedSignal("Visible"):Connect(function() if not window.Visible then closeResults() end end)
+end)
+
+-- ── 8. For the third module ────────────────────────────────────────────
+-- Nav.refresh() makes tabs and functions that were created AFTER this file ran draggable / movable and gives them hints.
+-- (Sliders, buttons, key binds, section arrows, dropdown arrows and the search follow new things by themselves.)
+-- Also: Nav.setHint("Name", "text") adds a hint, Nav.buttonInfo["Button text"] = "what it does" adds the text left of a button,
+-- Nav.settingsTab is the Settings tab (Nav.settingsTab:AddSection / AddToggle / ... adds controls to it).
+Nav.refresh = function()
+    if Nav.scanTabs then Nav.scanTabs() end
+    if Nav.scanRows then Nav.scanRows() end
+    if Nav.applyHints then Nav.applyHints() end
+end
+return { Dyser = Dyser, Window = Window, UI = UI, Nav = Nav, refresh = Nav.refresh }
