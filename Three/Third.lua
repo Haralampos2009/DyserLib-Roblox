@@ -1,7 +1,7 @@
 -- DyserLib Third Module Loader
--- Keep this file and all three Third_Part files in the same GitHub folder: Third/
+-- Keep this file and all three Third_Part files in the same GitHub folder: Three/
 
-local BASE_URL = "https://raw.githubusercontent.com/Haralampos2009/DyserLib-Roblox/main/Third/"
+local BASE_URL = "https://raw.githubusercontent.com/Haralampos2009/DyserLib-Roblox/main/Three/"
 
 local PARTS = {
     "Third_Part_1.lua",
@@ -17,6 +17,7 @@ local chunks = {}
 
 for index, fileName in ipairs(PARTS) do
     local url = BASE_URL .. fileName
+
     local ok, source = pcall(function()
         return game:HttpGet(url)
     end)
@@ -36,6 +37,7 @@ if not compiled then
 end
 
 local ok, result = pcall(compiled)
+
 if not ok then
     error("[DyserLib] Runtime error: " .. tostring(result))
 end
