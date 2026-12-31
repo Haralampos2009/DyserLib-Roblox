@@ -956,6 +956,8 @@ local function buildFourth(ctx)
         end
     end
 
+    local ChatWindow = { cornerIndex = 4 }   -- shared with the docking system below
+
     -- ── Settings > Server Chat: independent, movable-by-presets chat panel.
     -- It uses only TextChatService channels available to the local player.
     do
@@ -968,7 +970,6 @@ local function buildFourth(ctx)
             local COLORS = UI.COLORS
             local history, enabled = {}, false
             -- Keep the complete session history; the ScrollingFrame provides navigation through older messages.
-            local cornerIndex = 4
             local selectedMode = "Here"
             local whisperTarget = ""
             local busy = false
@@ -1496,15 +1497,16 @@ local function buildFourth(ctx)
                 end)
             end)
 
-            -- ── Window behaviour: menu colors, smooth drag with drop zones, stretching the height ──
+            -- ── Window behaviour: menu colors and stretching the height ──
+            -- Moving, stacking, the yellow preview and the small tile are done by the docking system further down,
+            -- the same way as for the radar, stats and player windows.
             -- (in its own function so it does not use up the local registers of the block above)
-            local positionPanel, syncVisible, setWithMenu, stopWindow
+            local positionPanel, placeInCorner, syncVisible, stopWindow
             ;(function()
                 local RunService = game:GetService("RunService")
-                local TweenService = game:GetService("TweenService")
-                local MARGIN, TOP, MIN_H, HEAD = 8, 58, 220, 28   -- TOP keeps clear of Roblox's own top bar
-                local chatHeight, withMenu = 260, true
-                local drag, resize, lastLook = nil, nil, nil
+                local MARGIN, MIN_H, HEAD = 8, 220, 28
+                local chatHeight = 260
+                local resize, lastLook = nil, nil
                 local connections = {}
                 local function connect(signal, fn) table.insert(connections, signal:Connect(fn)) end
 
@@ -1513,68 +1515,16 @@ local function buildFourth(ctx)
                     return (v.X > 0 and v.Y > 0) and v or Vector2.new(1280, 720)
                 end
                 local function width() return math.min(350, viewport().X - 16) end
-                local function height() return math.clamp(chatHeight, MIN_H, math.max(MIN_H, viewport().Y - TOP - MARGIN)) end
-                local function shownHeight() return minimized and HEAD or height() end
-                -- top-left point of the panel in corner 1..4
-                local function cornerPoint(i)
-                    local v, w, h = viewport(), width(), shownHeight()
-                    local x = (i == 1 or i == 3) and MARGIN or (v.X - w - MARGIN)
-                    local y = (i <= 2) and TOP or (v.Y - h - MARGIN)
-                    return Vector2.new(x, y)
+                local function height() return math.clamp(chatHeight, MIN_H, math.max(MIN_H, viewport().Y - 2 * MARGIN)) end
+                positionPanel = function()   -- the size only: where the window stands is up to the docking system
+                    if panel.Parent then panel.Size = UDim2.fromOffset(width(), minimized and HEAD or height()) end
                 end
-                local anchors = { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) }
-                local function place(i)   -- anchored to its corner, so minimizing keeps it there
-                    local a, p = anchors[i], cornerPoint(i)
-                    panel.AnchorPoint = a
-                    panel.Position = UDim2.fromOffset(p.X + a.X * width(), p.Y + a.Y * shownHeight())
-                end
-                positionPanel = function()
-                    if not panel.Parent or drag then return end
-                    panel.Size = UDim2.fromOffset(width(), shownHeight())
-                    place(cornerIndex)
-                end
-
-                -- ── the 4 places the window can be dropped into (shown while dragging) ──
-                local zones = {}
-                for i, name in ipairs({ "Top Left", "Top Right", "Bottom Left", "Bottom Right" }) do
-                    local zone = Instance.new("TextLabel")
-                    zone.Name = "DropZone" .. i
-                    zone.Visible = false
-                    zone.BorderSizePixel = 0
-                    zone.BackgroundTransparency = 0.85
-                    zone.Font = Enum.Font.GothamBold
-                    zone.TextSize = 13
-                    zone.Text = name
-                    zone.ZIndex = 700
-                    zone.Parent = chatGui
-                    Instance.new("UICorner", zone).CornerRadius = UDim.new(0, 8)
-                    local edge = Instance.new("UIStroke", zone)
-                    edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-                    zones[i] = { frame = zone, edge = edge }
-                end
-                local function nearestCorner(point)
-                    local best, bestDistance = 1, math.huge
-                    for i = 1, 4 do
-                        local d = (cornerPoint(i) - point).Magnitude
-                        if d < bestDistance then best, bestDistance = i, d end
-                    end
-                    return best
-                end
-                local function showZones(active)   -- active = highlighted corner, nil = hide all
-                    for i, z in ipairs(zones) do
-                        z.frame.Visible = active ~= nil
-                        if active then
-                            local p, chosen = cornerPoint(i), i == active
-                            z.frame.Position = UDim2.fromOffset(p.X, p.Y)
-                            z.frame.Size = UDim2.fromOffset(width(), shownHeight())
-                            z.frame.BackgroundColor3 = COLORS.accent
-                            z.frame.TextColor3 = COLORS.accent
-                            z.frame.BackgroundTransparency = chosen and 0.65 or 0.9
-                            z.edge.Color = COLORS.accent
-                            z.edge.Thickness = chosen and 2.5 or 1
-                            z.edge.Transparency = chosen and 0 or 0.5
-                        end
-                    end
+                placeInCorner = function()   -- Settings > Chat Panel Position; the docking system then stacks it there
+                    positionPanel()
+                    local i = ChatWindow.cornerIndex
+                    local x, y = (i == 1 or i == 3) and 0 or 1, (i <= 2) and 0 or 1
+                    panel.AnchorPoint = Vector2.new(x, y)
+                    panel.Position = UDim2.new(x, x == 0 and MARGIN or -MARGIN, y, y == 0 and MARGIN or -MARGIN)
                 end
 
                 -- ── grips: the top edge stretches the window up, the bottom edge stretches it down ──
@@ -1598,65 +1548,42 @@ local function buildFourth(ctx)
                     mark.ZIndex = 831
                     Instance.new("UICorner", mark).CornerRadius = UDim.new(1, 0)
                     connect(grip.InputBegan, function(i)
-                        if minimized or drag then return end
+                        if minimized or resize then return end
                         if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
-                        local top = panel.AbsolutePosition.Y - chatGui.AbsolutePosition.Y
-                        local x = panel.AbsolutePosition.X - chatGui.AbsolutePosition.X
-                        resize = { input = i, start = i.Position.Y, h = height(), top = top, atTop = atTop }
+                        local at = panel.AbsolutePosition - chatGui.AbsolutePosition
+                        resize = { input = i, start = i.Position.Y, h = height(), top = at.Y, atTop = atTop }
+                        ChatWindow.resizing = true   -- the docking system waits until the edge is released
                         panel.AnchorPoint = Vector2.new(0, 0)
-                        panel.Position = UDim2.fromOffset(x, top)
+                        panel.Position = UDim2.fromOffset(at.X, at.Y)
                     end)
-                    return mark
+                    return mark, grip
                 end
-                local topMark, bottomMark = makeGrip("GripTop", true), makeGrip("GripBottom", false)
+                local topMark, topGrip = makeGrip("GripTop", true)
+                local bottomMark, bottomGrip = makeGrip("GripBottom", false)
+                ChatWindow.grips = { topGrip, bottomGrip }
 
-                -- ── input ──
-                connect(header.InputBegan, function(i)
-                    if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
-                    if resize then return end
-                    local from = panel.AbsolutePosition - chatGui.AbsolutePosition
-                    panel.AnchorPoint = Vector2.new(0, 0)
-                    panel.Position = UDim2.fromOffset(from.X, from.Y)
-                    drag = { input = i, start = i.Position, from = from, target = from, now = from }
-                    showZones(nearestCorner(from))
-                end)
                 connect(UserInputService.InputChanged, function(i)
-                    local moved = i.UserInputType == Enum.UserInputType.MouseMovement
-                    if drag and (moved or i == drag.input) then
-                        local v, d = viewport(), i.Position - drag.start
-                        drag.target = Vector2.new(
-                            math.clamp(drag.from.X + d.X, 0, math.max(0, v.X - width())),
-                            math.clamp(drag.from.Y + d.Y, 0, math.max(0, v.Y - shownHeight())))
-                    elseif resize and (moved or i == resize.input) then
-                        local dy, v = i.Position.Y - resize.start, viewport()
-                        if resize.atTop then   -- the bottom edge stays where it is
-                            local bottom = resize.top + resize.h
-                            chatHeight = math.clamp(resize.h - dy, MIN_H, math.max(MIN_H, bottom - MARGIN))
-                            panel.Position = UDim2.fromOffset(panel.Position.X.Offset, bottom - chatHeight)
-                        else
-                            chatHeight = math.clamp(resize.h + dy, MIN_H, math.max(MIN_H, v.Y - resize.top - MARGIN))
-                        end
-                        panel.Size = UDim2.fromOffset(width(), chatHeight)
+                    if not resize or (i.UserInputType ~= Enum.UserInputType.MouseMovement and i ~= resize.input) then return end
+                    local dy, v = i.Position.Y - resize.start, viewport()
+                    if resize.atTop then   -- the bottom edge stays where it is
+                        local bottom = resize.top + resize.h
+                        chatHeight = math.clamp(resize.h - dy, MIN_H, math.max(MIN_H, bottom - MARGIN))
+                        panel.Position = UDim2.fromOffset(panel.Position.X.Offset, bottom - chatHeight)
+                    else
+                        chatHeight = math.clamp(resize.h + dy, MIN_H, math.max(MIN_H, v.Y - resize.top - MARGIN))
                     end
+                    panel.Size = UDim2.fromOffset(width(), chatHeight)
                 end)
+                local function stopResize()
+                    if not resize then return end
+                    resize = nil
+                    ChatWindow.resizing = false
+                    if ChatWindow.onResized then ChatWindow.onResized() end
+                end
                 connect(UserInputService.InputEnded, function(i)
-                    local mouse = i.UserInputType == Enum.UserInputType.MouseButton1
-                    if drag and (mouse or i == drag.input) then
-                        cornerIndex = nearestCorner(drag.target)
-                        drag = nil
-                        showZones(nil)
-                        local goal = cornerPoint(cornerIndex)
-                        local tween = TweenService:Create(panel, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                            { Position = UDim2.fromOffset(goal.X, goal.Y) })
-                        tween.Completed:Connect(function(state)
-                            if state == Enum.PlaybackState.Completed and not drag and not resize then place(cornerIndex) end
-                        end)
-                        tween:Play()
-                    elseif resize and (mouse or i == resize.input) then
-                        resize = nil
-                        positionPanel()
-                    end
+                    if resize and (i.UserInputType == Enum.UserInputType.MouseButton1 or i == resize.input) then stopResize() end
                 end)
+                connect(UserInputService.WindowFocusReleased, stopResize)
 
                 -- ── colors of the menu ──
                 -- Every part of the chat takes the menu's colors, including new message rows; rainbow mode too.
@@ -1695,23 +1622,17 @@ local function buildFourth(ctx)
                     end
                 end
 
+                -- the chat stays on the screen when the menu is closed or minimized
                 syncVisible = function()
-                    panel.Visible = enabled and (not withMenu or screen.Enabled)
-                    if not panel.Visible then drag, resize = nil, nil; showZones(nil) end
+                    panel.Visible = enabled and not panel:GetAttribute("Minimized")
+                    if not panel.Visible then stopResize() end
                 end
-                setWithMenu = function(on) withMenu = on; syncVisible(); positionPanel() end
-                connect(screen:GetPropertyChangedSignal("Enabled"), function() syncVisible(); positionPanel() end)
                 connect(chatGui:GetPropertyChangedSignal("AbsoluteSize"), function() positionPanel() end)
                 connect(list.ChildAdded, function() lastLook = nil end)   -- paint new rows
 
-                connect(RunService.RenderStepped, function(dt)
+                connect(RunService.RenderStepped, function()
                     if not panel.Visible then return end
-                    if drag then
-                        drag.now = drag.now:Lerp(drag.target, 1 - math.exp(-dt * 16))
-                        panel.Position = UDim2.fromOffset(drag.now.X, drag.now.Y)
-                        showZones(nearestCorner(drag.target))
-                    end
-                    topMark.Parent.Visible, bottomMark.Parent.Visible = not minimized, not minimized
+                    topGrip.Visible, bottomGrip.Visible = not minimized, not minimized
                     local look = hex(COLORS.accent) .. hex(COLORS.windowBg) .. hex(COLORS.panel) .. hex(COLORS.panel2)
                         .. hex(COLORS.text) .. selectedMode
                     if look ~= lastLook then lastLook = look; paint() end
@@ -1720,6 +1641,20 @@ local function buildFourth(ctx)
                 stopWindow = function()
                     for _, c in ipairs(connections) do c:Disconnect() end
                     table.clear(connections)
+                end
+
+                ChatWindow.frame, ChatWindow.gui = panel, chatGui
+                ChatWindow.dragHandle, ChatWindow.button = header, minimizeButton
+                ChatWindow.count = function() return #history end
+                ChatWindow.setVisible = function(on)
+                    enabled = on == true
+                    panel:SetAttribute("Minimized", nil)
+                    local wasVisible = panel.Visible
+                    syncVisible()
+                    if enabled then
+                        if not wasVisible then placeInCorner() end
+                        redraw()
+                    end
                 end
             end)()
 
@@ -1736,18 +1671,14 @@ local function buildFourth(ctx)
 
             Settings:AddSection("Server Chat")
             Settings:AddToggle({ Text = "Show Server Chat Panel", Default = false, Callback = function(on)
-                enabled = on == true
-                syncVisible()
+                ChatWindow.setVisible(on)   -- looked up on every click: the docking system wraps it
                 if enabled then
-                    positionPanel()
-                    redraw()
                     if #history == 0 then addMessage("DYSERREALM", "Use HERE for this server, or GLOBAL to open Roblox’s official cross-server chat (when available).", true, "INFO") end
                 end
             end })
-            Settings:AddToggle({ Text = "Hide Chat With Menu", Default = true, Callback = function(on) setWithMenu(on == true) end })
             Settings:AddDropdown({ Text = "Chat Panel Position", Default = 4,
                 Options = { "Top Left", "Top Right", "Bottom Left", "Bottom Right" },
-                Callback = function(i) cornerIndex = math.clamp(tonumber(i) or 4, 1, 4); positionPanel() end })
+                Callback = function(i) ChatWindow.cornerIndex = math.clamp(tonumber(i) or 4, 1, 4); placeInCorner() end })
 
             local function cleanupChat()
                 if messageConnection then messageConnection:Disconnect(); messageConnection = nil end
@@ -2604,6 +2535,7 @@ local function buildFourth(ctx)
                 { frame=Radar.holder, kind="radar", corner=Radar.cornerIndex, enabled=Radar.holder and Radar.holder.Visible and Radar.gui and Radar.gui.Enabled },
                 { frame=StatsWindow.frame, kind="stats", corner=StatsWindow.cornerIndex, enabled=StatsWindow.frame and StatsWindow.frame.Visible and StatsWindow.gui and StatsWindow.gui.Enabled },
                 { frame=PlayerWindow.frame, kind="player", corner=PlayerWindow.cornerIndex, enabled=PlayerWindow.frame and PlayerWindow.frame.Visible },
+                { frame=ChatWindow.frame, kind="chat", corner=ChatWindow.cornerIndex, enabled=ChatWindow.frame and ChatWindow.frame.Visible },
                 { frame=Compass.holder, kind="compass", corner=Compass.cornerIndex, enabled=Compass.holder and Compass.holder.Visible and Compass.gui and Compass.gui.Enabled },
             }
             local out = {}
@@ -2648,6 +2580,18 @@ local function buildFourth(ctx)
                 if not handle or not handle.Parent then return true end
                 local p, size = screenPos(handle), handle.AbsoluteSize
                 return not (x >= p.X and x <= p.X + size.X and y >= p.Y and y <= p.Y + size.Y)
+            elseif kind == "chat" then
+                -- Only the title bar moves the chat; its minimize button and the stretch grips keep working.
+                local function inside(object)
+                    if not object or not object.Parent or not object.Visible then return false end
+                    local p, size = screenPos(object), object.AbsoluteSize
+                    return x >= p.X and x <= p.X + size.X and y >= p.Y and y <= p.Y + size.Y
+                end
+                if inside(ChatWindow.button) then return true end
+                for _, grip in ipairs(ChatWindow.grips or {}) do
+                    if inside(grip) then return true end
+                end
+                return not inside(ChatWindow.dragHandle)
             end
             for _, obj in ipairs(frame:GetDescendants()) do
                 if (obj:IsA("GuiButton") or obj:IsA("TextBox") or obj:IsA("ScrollingFrame")) and obj.Visible then
@@ -2704,6 +2648,7 @@ local function buildFourth(ctx)
             if frame == StatsWindow.frame then return "STATS" end
             if frame == PlayerWindow.frame then return "PLAYER" end
             if frame == Compass.holder then return "COMPASS" end
+            if frame == ChatWindow.frame then return "CHAT" end
             return "PANEL"
         end
 
@@ -2712,6 +2657,7 @@ local function buildFourth(ctx)
             if frame == StatsWindow.frame then return "▥" end
             if frame == PlayerWindow.frame then return "♙" end
             if frame == Compass.holder then return "✥" end
+            if frame == ChatWindow.frame then return "✉" end
             return "□"
         end
 
@@ -2819,6 +2765,7 @@ local function buildFourth(ctx)
                 end
                 return "LIVE STATS"
             end
+            if frame == ChatWindow.frame then return tostring(ChatWindow.count()) .. " MESSAGES" end
             return "TAP TO RESTORE"
         end
 
@@ -3176,6 +3123,7 @@ local function buildFourth(ctx)
             if panel == StatsWindow.frame then StatsWindow.cornerIndex = cornerIndex end
             if panel == PlayerWindow.frame then PlayerWindow.cornerIndex = cornerIndex end
             if panel == Compass.holder then Compass.cornerIndex = cornerIndex end
+            if panel == ChatWindow.frame then ChatWindow.cornerIndex = cornerIndex end
         end
 
         local function stackMetrics(cornerIndex, extraPanel)
@@ -3302,6 +3250,7 @@ local function buildFourth(ctx)
             if frame == StatsWindow.frame then StatsWindow.cornerIndex = cornerIndex end
             if frame == PlayerWindow.frame then PlayerWindow.cornerIndex = cornerIndex end
             if frame == Compass.holder then Compass.cornerIndex = cornerIndex end
+            if frame == ChatWindow.frame then ChatWindow.cornerIndex = cornerIndex end
             if cornerIndex <= 2 then reflowCorner(3 - cornerIndex) end   -- same side, only lower
             preview.Visible = false
             return true
@@ -3330,7 +3279,7 @@ local function buildFourth(ctx)
         -- If two panels then cover each other, one moves to a free corner; the radar shrinks if there is none.
         local radarScale = Radar.holder and Instance.new("UIScale", Radar.holder)
         local shrunkFor = 0   -- height of the player window when the radar was made smaller
-        local RANK = { radar = 1, stats = 2, player = 3, compass = 4 }   -- the lowest number gives way
+        local RANK = { radar = 1, stats = 2, player = 3, compass = 4, chat = 1.5 }   -- the lowest number gives way
         local function playerHeight()
             local f = PlayerWindow.frame
             return (f and f.Visible) and f.AbsoluteSize.Y or 0
@@ -3587,6 +3536,7 @@ local function buildFourth(ctx)
             resizeElapsed = resizeElapsed + dt
             if resizeElapsed < 0.25 then return end
             resizeElapsed = 0
+            if ChatWindow.resizing then return end
             local w,h = viewport()
             local viewportChanged = w ~= lastW or h ~= lastH
             if viewportChanged then lastW,lastH = w,h end
@@ -3685,6 +3635,14 @@ local function buildFourth(ctx)
             resolveOverlaps()
         end)
 
+        -- after the chat was stretched: keep its place in the stack and move the neighbours
+        ChatWindow.onResized = function()
+            local f = ChatWindow.frame
+            if not f or not panelCorners[f] then return end
+            positions[f] = screenPos(f)
+            reflowCorner(panelCorners[f])
+            rebalanceOverflow()
+        end
         -- Seed the position cache from the current stacked positions.
         for _, item in ipairs(getPanels()) do
             local f = item.frame
@@ -3696,7 +3654,7 @@ local function buildFourth(ctx)
             end
         end
         -- switching a panel on or off in Settings removes its minimized tile
-        for _, panel in ipairs({ Radar, Compass, StatsWindow, PlayerWindow }) do
+        for _, panel in ipairs({ Radar, Compass, StatsWindow, PlayerWindow, ChatWindow }) do
             local original = panel.setVisible
             if original then
                 panel.setVisible = function(on)
