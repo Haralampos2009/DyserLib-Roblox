@@ -13,6 +13,7 @@ local chunks = {}
 
 for index, fileName in ipairs(PARTS) do
     local url = BASE_URL .. fileName
+
     local ok, source = pcall(function()
         return game:HttpGet(url)
     end)
@@ -24,7 +25,9 @@ for index, fileName in ipairs(PARTS) do
     chunks[index] = source
 end
 
-local combinedSource = table.concat(chunks, "\\n")
+-- ВАЖНО: здесь должен быть именно "\n"
+local combinedSource = table.concat(chunks, "\n")
+
 local compiled, compileError = loadstring(combinedSource)
 
 if not compiled then
@@ -32,6 +35,7 @@ if not compiled then
 end
 
 local ok, result = pcall(compiled)
+
 if not ok then
     error("[DyserLib] Runtime error: " .. tostring(result))
 end
