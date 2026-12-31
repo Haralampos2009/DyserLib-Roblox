@@ -32,7 +32,7 @@ local SIDE_TABS  = {} -- боковые вкладки добавляются ч
 -- Built-in right-hand tabs. Info, Settings, History and Cursor are NOT built here any more: the second module adds them
 -- with Window:AddRightTab(...). The library only provides what they need: Dyser.UI, the history log, the sound / hotkey
 -- API and the cursor table.
-local RIGHT_TABS = { "Themes" }
+local RIGHT_TABS = {}   -- Themes is now a mini tab of Settings (see api:AddThemes)
 
 local COLORS = {
     windowBg  = Color3.fromRGB(0,   0,   0), -- Dynamic Window Background
@@ -548,135 +548,6 @@ window.Size=UDim2.new(MENU_SIZE.x,0,MENU_SIZE.y,0); window.BorderSizePixel=0; wi
 Track.WindowBG(window)
 table.insert(Elems.windowFrame, window)
 
--- ===================== PHOTOREALISTIC MENU SNOW CAP =====================
--- Photographic snow rests on the menu's top edge. The top bar is rendered above it,
--- so the logo, tabs and avatar remain readable and clickable.
-local menuSnowEnabled = false
-local SNOW_TEXTURE_ID = "rbxassetid://120827090405826"
-local SNOW_TEXTURE_ASPECT = 3 -- uploaded PNG is 2172 x 724
-local SNOW_IMAGE_HEIGHT = 100 -- общая высота изображения в пикселях
-local SNOW_TOP_OFFSET_RATIO = 0.2 -- сдвиг текстуры вниз: нижний край снега совмещается с верхней кромкой меню
-local function getSnowTopOffset(height)
-    return math.floor(height * SNOW_TOP_OFFSET_RATIO)
-end
-
-local menuSnowLayer = Instance.new("Frame")
-menuSnowLayer.Name = "MenuSnowCap"
-menuSnowLayer.BackgroundTransparency = 1
-menuSnowLayer.BorderSizePixel = 0
-menuSnowLayer.ClipsDescendants = true
-menuSnowLayer.Active = false
-menuSnowLayer.Selectable = false
-menuSnowLayer.Visible = false
-menuSnowLayer.ZIndex = 2
-menuSnowLayer.Parent = window
-
-local snowTexture = Instance.new("ImageLabel")
-snowTexture.Name = "PhotographicSnowTexture"
-snowTexture.BackgroundTransparency = 1
-snowTexture.BorderSizePixel = 0
-snowTexture.Position = UDim2.fromScale(0, 0)
-snowTexture.Size = UDim2.fromScale(1, 1)
-snowTexture.Image = SNOW_TEXTURE_ID
-snowTexture.ScaleType = Enum.ScaleType.Stretch
-snowTexture.ImageTransparency = 0
-snowTexture.Active = false
-snowTexture.Selectable = false
-snowTexture.ZIndex = 2
-snowTexture.Parent = menuSnowLayer
-
-local function getSnowDisplayHeight()
-    local width = math.max(window.AbsoluteSize.X, 1)
-    return math.max(180, math.floor(width / SNOW_TEXTURE_ASPECT))
-end
-
-local function updateSnowTextureSize()
-    if not window or not window.Parent then return end
-    local h = getSnowDisplayHeight()
-    menuSnowLayer.Size = UDim2.new(1, 0, 0, h)
-    -- Сдвигаем изображение вниз, чтобы нижняя кромка сосулек касалась верхней рамки меню.
-    -- Положение рассчитано от высоты текстуры и сохраняется при изменении размера окна.
-    local topOffset = getSnowTopOffset(h)
-    menuSnowLayer.Position = UDim2.new(0, 0, 0, -topOffset)
-end
-updateSnowTextureSize()
-window:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSnowTextureSize)
-
--- Restrict clicks to the snow layer; the top bar and its controls have a higher ZIndex.
-local snowClickTarget = Instance.new("TextButton")
-snowClickTarget.Name = "SnowCrumbleClick"
-snowClickTarget.BackgroundTransparency = 1
-snowClickTarget.BorderSizePixel = 0
-snowClickTarget.Position = UDim2.new(0, 0, 0, 0)
-snowClickTarget.Size = UDim2.new(1, 0, 1, 0)
-snowClickTarget.Text = ""
-snowClickTarget.AutoButtonColor = false
-snowClickTarget.Active = true
-snowClickTarget.ZIndex = 3
-snowClickTarget.Parent = menuSnowLayer
-
-local snowCrumbling = false
-local function crumbleMenuSnow()
-    if snowCrumbling or not menuSnowEnabled or not menuSnowLayer.Visible then return end
-    snowCrumbling = true
-    snowClickTarget.Active = false
-
-    for i = 1, 34 do
-        local bit = Instance.new("Frame")
-        bit.Name = "FallingSnow"
-        local px = math.random(0, math.max(1, menuSnowLayer.AbsoluteSize.X))
-        local py = math.floor(menuSnowLayer.AbsoluteSize.Y * 0.28) + math.random(0, 12)
-        local side = math.random(2, 5)
-        bit.Size = UDim2.fromOffset(side, side)
-        bit.Position = UDim2.fromOffset(px, py)
-        bit.BackgroundColor3 = Color3.fromRGB(239, 248, 255)
-        bit.BackgroundTransparency = math.random() * 0.2
-        bit.BorderSizePixel = 0
-        bit.ZIndex = 4
-        bit.Parent = menuSnowLayer
-        local round = Instance.new("UICorner")
-        round.CornerRadius = UDim.new(1, 0)
-        round.Parent = bit
-
-        local tween = TweenService:Create(bit, TweenInfo.new(0.5 + math.random() * 0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-            Position = UDim2.fromOffset(px + math.random(-20, 20), py + math.random(22, 65)),
-            BackgroundTransparency = 1,
-            Rotation = math.random(-160, 160)
-        })
-        tween:Play()
-        tween.Completed:Connect(function() if bit.Parent then bit:Destroy() end end)
-    end
-
-    TweenService:Create(snowTexture, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        ImageTransparency = 1
-    }):Play()
-
-    task.delay(1.05, function()
-        if menuSnowLayer.Parent then menuSnowLayer.Visible = false end
-        snowCrumbling = false
-    end)
-end
-snowClickTarget.Activated:Connect(crumbleMenuSnow)
-
-local function setMenuSnow(v)
-    menuSnowEnabled = (v == true)
-    if menuSnowEnabled then
-        snowCrumbling = false
-        snowTexture.Image = SNOW_TEXTURE_ID
-        snowTexture.ImageTransparency = 0
-        snowClickTarget.Active = true
-    end
-    menuSnowLayer.Visible = menuSnowEnabled and window.Visible
-end
-
-local snowVisibilityConnection = RunService.RenderStepped:Connect(function()
-    if not window.Parent then return end
-    if not snowCrumbling then
-        menuSnowLayer.Visible = menuSnowEnabled and window.Visible
-    end
-end)
-table.insert(scriptConnections, snowVisibilityConnection)
-
 -- ===================== CUSTOM CURSOR API =====================
 -- Rendering, styles and animation live in Module 2. Module 1 keeps only
 -- this shared state/API so its controls can notify the cursor without owning it.
@@ -830,7 +701,7 @@ stroke(outerL,Color3.fromRGB(16,16,16),2,0)
 
 -- ── TOPBAR ──
 local topBar=Instance.new("Frame",window)
-topBar.Name="Верхняя панель"; topBar.ZIndex=10; topBar.Size=UDim2.new(1,0,0,SIZES.topBar)
+topBar.Name="TopBar"; topBar.ZIndex=10; topBar.Size=UDim2.new(1,0,0,SIZES.topBar)
 topBar.BorderSizePixel=0
 Track.Panel2BG(topBar)
 
@@ -992,9 +863,9 @@ local function tinyArrow(parent)
     corner(a,3); stroke(a,COLORS.line,1,.15); bindCursorHover(a); return a
 end
 
-local genTab=label(subTabBar,"TextLabel",{Size=UDim2.new(0,Nav.leftW,1,0),Text="Общие",TextSize=12, Category="Labels"})
+local genTab=label(subTabBar,"TextLabel",{Size=UDim2.new(0,Nav.leftW,1,0),Text="General",TextSize=12, Category="Labels"})
 pad(genTab,9); local genArrow=tinyArrow(genTab)
-local prevTab=label(subTabBar,"TextLabel",{Position=UDim2.fromOffset(Nav.leftW,0),Size=UDim2.new(1,-Nav.leftW,1,0),Text="Предпросмотр",TextSize=12, Category="Labels"})
+local prevTab=label(subTabBar,"TextLabel",{Position=UDim2.fromOffset(Nav.leftW,0),Size=UDim2.new(1,-Nav.leftW,1,0),Text="Preview",TextSize=12, Category="Labels"})
 pad(prevTab,9); local prevArrow=tinyArrow(prevTab)
 local subDiv=Instance.new("Frame",subTabBar); subDiv.Position=UDim2.fromOffset(Nav.leftW,0)
 subDiv.Size=UDim2.fromOffset(1,22); subDiv.BackgroundColor3=COLORS.line; subDiv.BorderSizePixel=0
@@ -1730,52 +1601,489 @@ local function addDropdown(txt, opts, startIdx, cb)
     btn.MouseButton1Click:Connect(function() playsfx("click"); setExpanded(not expanded) end)
 end
 
+-- ===================== NEW YEAR THEME (Themes > New Year) =====================
+-- Festive colors, a blinking garland around the window, a countdown to New Year and fireworks.
+-- Everything is drawn with Frames (no extra assets). Kept in Nav.ny and wrapped in a function to save local registers.
+Nav.ny = { on = false }
+;(function()
+    local NY = Nav.ny
+    local BULBS = {
+        Color3.fromRGB(255, 70, 80), Color3.fromRGB(255, 205, 70), Color3.fromRGB(70, 230, 120),
+        Color3.fromRGB(80, 170, 255), Color3.fromRGB(220, 110, 255),
+    }
+    local WIRE = Color3.fromRGB(28, 70, 45)
+
+    local function frame(parent, w, h, color, z)
+        local f = Instance.new("Frame")
+        f.AnchorPoint = Vector2.new(.5, .5)
+        f.Size = UDim2.fromOffset(w, h)
+        f.BackgroundColor3 = color
+        f.BorderSizePixel = 0
+        f.Active = false
+        f.ZIndex = z
+        f.Parent = parent
+        return f
+    end
+
+    -- ---------- garland ----------
+    local function buildGarland(root)
+        NY.bulbs = {}
+        -- one edge of the window: a wire and a row of bulbs on it (positions are relative, so it follows the window size)
+        local function edge(count, posAt, horizontal)
+            local group = Instance.new("Frame")
+            group.BackgroundTransparency = 1
+            group.Size = UDim2.fromScale(1, 1)
+            group.ZIndex = 12
+            group.Parent = root
+            local wire = frame(group, 0, 0, WIRE, 12)
+            wire.Position = posAt(.5)
+            wire.Size = horizontal and UDim2.new(1, 0, 0, 2) or UDim2.new(0, 2, 1, 0)
+            for i = 1, count do
+                local color = BULBS[(#NY.bulbs % #BULBS) + 1]
+                local glow = frame(group, 18, 18, color, 13)
+                glow.Position = posAt((i - .5) / count)
+                corner(glow, 9)
+                local bulb = frame(group, 8, 10, color, 14)
+                bulb.Position = glow.Position
+                corner(bulb, 5)
+                table.insert(NY.bulbs, { bulb = bulb, glow = glow, color = color })
+            end
+            return group
+        end
+        edge(24, function(t) return UDim2.new(t, 0, 0, 0) end, true)
+        NY.right = edge(18, function(t) return UDim2.new(1, 0, t, 0) end, false)
+        edge(24, function(t) return UDim2.new(1 - t, 0, 1, 0) end, true)
+        NY.left = edge(18, function(t) return UDim2.new(0, 0, 1 - t, 0) end, false)
+    end
+
+    local function blink(step)
+        local mode = math.floor(step / 24) % 3   -- the pattern changes every few seconds
+        for i, b in ipairs(NY.bulbs) do
+            local lit
+            if mode == 0 then lit = (i + step) % 2 == 0          -- every other bulb
+            elseif mode == 1 then lit = (i - step) % 5 < 2       -- running light
+            else lit = step % 4 < 3 end                          -- all together
+            b.bulb.BackgroundColor3 = lit and b.color or scaledC(b.color, .35)
+            b.glow.BackgroundTransparency = lit and .7 or 1
+        end
+    end
+
+    -- ---------- fireworks ----------
+    local function burst(layer)
+        local color = BULBS[math.random(#BULBS)]
+        local x, y = .15 + math.random() * .7, .12 + math.random() * .45
+        local radius = math.random(60, 110)
+        for i = 1, 30 do
+            local angle = (i / 30) * math.pi * 2
+            local reach = radius * (.6 + math.random() * .4)
+            local p = frame(layer, 5, 5, color, 95)
+            p.Position = UDim2.fromScale(x, y)
+            corner(p, 3)
+            local tween = TweenService:Create(p, TweenInfo.new(.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Position = UDim2.new(x, math.cos(angle) * reach, y, math.sin(angle) * reach + 18),
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(2, 2),
+            })
+            tween.Completed:Connect(function() p:Destroy() end)
+            tween:Play()
+        end
+    end
+
+    NY.fireworks = function()
+        if not NY.on then
+            AddLog("Turn on New Year Theme first", COLORS.accent)
+            return
+        end
+        task.spawn(function()
+            for _ = 1, 7 do
+                if not NY.on or not NY.layer then return end
+                burst(NY.layer)
+                playsfx("open")
+                task.wait(.35)
+            end
+        end)
+    end
+
+    -- ---------- countdown (uses the player's local clock) ----------
+    local function countdownText()
+        local t = os.date("*t")
+        if t.month == 1 and t.day <= 7 then
+            return "🎉 Happy New Year " .. t.year .. "! 🎉", t.year
+        end
+        local leap = t.year % 4 == 0 and (t.year % 100 ~= 0 or t.year % 400 == 0)
+        local left = ((leap and 366 or 365) - t.yday + 1) * 86400 - (t.hour * 3600 + t.min * 60 + t.sec)
+        return string.format("🎄 New Year %d in %dd %02d:%02d:%02d ⛄", t.year + 1,
+            math.floor(left / 86400), math.floor(left / 3600) % 24, math.floor(left / 60) % 60, left % 60), t.year
+    end
+
+    local function build()
+        local root = Instance.new("Frame")
+        root.Name = "NewYearDecor"
+        root.BackgroundTransparency = 1
+        root.Size = UDim2.fromScale(1, 1)
+        root.ZIndex = 80
+        root.Parent = window
+        NY.root = root
+
+        local layer = Instance.new("Frame")   -- fireworks: clipped to the window, clicks go through
+        layer.BackgroundTransparency = 1
+        layer.Position = UDim2.fromOffset(0, SIZES.topBar)
+        layer.Size = UDim2.new(1, 0, 1, -SIZES.topBar)
+        layer.ClipsDescendants = true
+        layer.Active = false
+        layer.ZIndex = 80
+        layer.Parent = root
+        NY.layer = layer
+
+        buildGarland(root)
+
+        local pill = frame(root, 300, 28, Color3.fromRGB(120, 20, 34), 20)
+        pill.AnchorPoint = Vector2.new(.5, 0)
+        pill.Position = UDim2.new(.5, 0, 1, 14)
+        corner(pill, 14)
+        stroke(pill, Color3.fromRGB(255, 205, 90), 1.5, .1)
+        local text = Instance.new("TextLabel")
+        text.BackgroundTransparency = 1
+        text.Size = UDim2.fromScale(1, 1)
+        text.Font = Enum.Font.GothamBold
+        text.TextSize = 13
+        text.TextColor3 = Color3.fromRGB(255, 236, 190)
+        text.ZIndex = 21
+        text.Text = countdownText()
+        text.Parent = pill
+
+        local step, blinkTime, clockTime = 0, 0, 0
+        local _, lastYear = countdownText()
+        NY.connection = RunService.RenderStepped:Connect(function(dt)
+            if not screenGui.Enabled or not window.Visible then return end
+            dt = math.min(dt, .1)
+            blinkTime = blinkTime + dt
+            if blinkTime >= .3 then
+                blinkTime, step = 0, step + 1
+                blink(step)
+                local tall = window.AbsoluteSize.Y > 120   -- hide the side garlands when the menu is minimized
+                NY.left.Visible, NY.right.Visible = tall, tall
+                layer.Visible = tall
+            end
+            clockTime = clockTime + dt
+            if clockTime >= .5 then
+                clockTime = 0
+                local value, year = countdownText()
+                text.Text = value
+                if year ~= lastYear then   -- midnight has just passed
+                    lastYear = year
+                    NY.fireworks()
+                end
+            end
+        end)
+        table.insert(scriptConnections, NY.connection)
+    end
+
+    local function applyColors(c)
+        setWindowBackground(c.windowBg)
+        setPanel(c.panel)
+        setPanel2(c.panel2)
+        setScrollbarColor(c.scrollbar)
+        setTextColor(c.text)
+        ui.savedAccentColor = c.accent
+        if not ui.rainbow then setAccent(c.accent) end
+    end
+
+    NY.set = function(on)
+        on = on == true
+        if on == NY.on then return end   -- the toggle reports "false" while the page is being built
+        NY.on = on
+        if on then
+            NY.before = {
+                windowBg = COLORS.windowBg, panel = COLORS.panel, panel2 = COLORS.panel2,
+                scrollbar = COLORS.scrollbar, text = COLORS.text,
+                accent = ui.savedAccentColor or COLORS.accent,
+            }
+            applyColors({
+                windowBg = Color3.fromRGB(8, 14, 30), panel = Color3.fromRGB(12, 22, 42),
+                panel2 = Color3.fromRGB(58, 12, 24), scrollbar = Color3.fromRGB(220, 175, 80),
+                text = Color3.fromRGB(232, 240, 255), accent = Color3.fromRGB(214, 40, 58),
+            })
+            build()
+            AddLog("🎄 Happy New Year!", COLORS.accent)
+        else
+            if NY.connection then NY.connection:Disconnect(); NY.connection = nil end
+            if NY.root then NY.root:Destroy() end
+            NY.root, NY.layer, NY.bulbs = nil, nil, nil
+            if NY.before then
+                applyColors(NY.before)
+            end
+        end
+    end
+end)()
+
+-- ===================== NEW YEAR THEME (Themes > New Year) =====================
+-- Festive colors, a blinking garland around the window, a countdown to New Year and fireworks.
+-- Everything is drawn with Frames (no extra assets). Kept in Nav.ny and wrapped in a function to save local registers.
+Nav.ny = { on = false }
+;(function()
+    local NY = Nav.ny
+    local BULBS = {
+        Color3.fromRGB(255, 70, 80), Color3.fromRGB(255, 205, 70), Color3.fromRGB(70, 230, 120),
+        Color3.fromRGB(80, 170, 255), Color3.fromRGB(220, 110, 255),
+    }
+    local WIRE = Color3.fromRGB(28, 70, 45)
+
+    local function frame(parent, w, h, color, z)
+        local f = Instance.new("Frame")
+        f.AnchorPoint = Vector2.new(.5, .5)
+        f.Size = UDim2.fromOffset(w, h)
+        f.BackgroundColor3 = color
+        f.BorderSizePixel = 0
+        f.Active = false
+        f.ZIndex = z
+        f.Parent = parent
+        return f
+    end
+
+    -- ---------- garland ----------
+    local function buildGarland(root)
+        NY.bulbs = {}
+        -- one edge of the window: a wire and a row of bulbs on it (positions are relative, so it follows the window size)
+        local function edge(count, posAt, horizontal)
+            local group = Instance.new("Frame")
+            group.BackgroundTransparency = 1
+            group.Size = UDim2.fromScale(1, 1)
+            group.ZIndex = 12
+            group.Parent = root
+            local wire = frame(group, 0, 0, WIRE, 12)
+            wire.Position = posAt(.5)
+            wire.Size = horizontal and UDim2.new(1, 0, 0, 2) or UDim2.new(0, 2, 1, 0)
+            for i = 1, count do
+                local color = BULBS[(#NY.bulbs % #BULBS) + 1]
+                local glow = frame(group, 18, 18, color, 13)
+                glow.Position = posAt((i - .5) / count)
+                corner(glow, 9)
+                local bulb = frame(group, 8, 10, color, 14)
+                bulb.Position = glow.Position
+                corner(bulb, 5)
+                table.insert(NY.bulbs, { bulb = bulb, glow = glow, color = color })
+            end
+            return group
+        end
+        edge(24, function(t) return UDim2.new(t, 0, 0, 0) end, true)
+        NY.right = edge(18, function(t) return UDim2.new(1, 0, t, 0) end, false)
+        edge(24, function(t) return UDim2.new(1 - t, 0, 1, 0) end, true)
+        NY.left = edge(18, function(t) return UDim2.new(0, 0, 1 - t, 0) end, false)
+    end
+
+    local function blink(step)
+        local mode = math.floor(step / 24) % 3   -- the pattern changes every few seconds
+        for i, b in ipairs(NY.bulbs) do
+            local lit
+            if mode == 0 then lit = (i + step) % 2 == 0          -- every other bulb
+            elseif mode == 1 then lit = (i - step) % 5 < 2       -- running light
+            else lit = step % 4 < 3 end                          -- all together
+            b.bulb.BackgroundColor3 = lit and b.color or scaledC(b.color, .35)
+            b.glow.BackgroundTransparency = lit and .7 or 1
+        end
+    end
+
+    -- ---------- fireworks ----------
+    local function burst(layer)
+        local color = BULBS[math.random(#BULBS)]
+        local x, y = .15 + math.random() * .7, .12 + math.random() * .45
+        local radius = math.random(60, 110)
+        for i = 1, 30 do
+            local angle = (i / 30) * math.pi * 2
+            local reach = radius * (.6 + math.random() * .4)
+            local p = frame(layer, 5, 5, color, 95)
+            p.Position = UDim2.fromScale(x, y)
+            corner(p, 3)
+            local tween = TweenService:Create(p, TweenInfo.new(.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Position = UDim2.new(x, math.cos(angle) * reach, y, math.sin(angle) * reach + 18),
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(2, 2),
+            })
+            tween.Completed:Connect(function() p:Destroy() end)
+            tween:Play()
+        end
+    end
+
+    NY.fireworks = function()
+        if not NY.on then
+            AddLog("Turn on New Year Theme first", COLORS.accent)
+            return
+        end
+        task.spawn(function()
+            for _ = 1, 7 do
+                if not NY.on or not NY.layer then return end
+                burst(NY.layer)
+                playsfx("open")
+                task.wait(.35)
+            end
+        end)
+    end
+
+    -- ---------- countdown (uses the player's local clock) ----------
+    local function countdownText()
+        local t = os.date("*t")
+        if t.month == 1 and t.day <= 7 then
+            return "🎉 Happy New Year " .. t.year .. "! 🎉", t.year
+        end
+        local leap = t.year % 4 == 0 and (t.year % 100 ~= 0 or t.year % 400 == 0)
+        local left = ((leap and 366 or 365) - t.yday + 1) * 86400 - (t.hour * 3600 + t.min * 60 + t.sec)
+        return string.format("🎄 New Year %d in %dd %02d:%02d:%02d ⛄", t.year + 1,
+            math.floor(left / 86400), math.floor(left / 3600) % 24, math.floor(left / 60) % 60, left % 60), t.year
+    end
+
+    local function build()
+        local root = Instance.new("Frame")
+        root.Name = "NewYearDecor"
+        root.BackgroundTransparency = 1
+        root.Size = UDim2.fromScale(1, 1)
+        root.ZIndex = 80
+        root.Parent = window
+        NY.root = root
+
+        local layer = Instance.new("Frame")   -- fireworks: clipped to the window, clicks go through
+        layer.BackgroundTransparency = 1
+        layer.Position = UDim2.fromOffset(0, SIZES.topBar)
+        layer.Size = UDim2.new(1, 0, 1, -SIZES.topBar)
+        layer.ClipsDescendants = true
+        layer.Active = false
+        layer.ZIndex = 80
+        layer.Parent = root
+        NY.layer = layer
+
+        buildGarland(root)
+
+        local pill = frame(root, 300, 28, Color3.fromRGB(120, 20, 34), 20)
+        pill.AnchorPoint = Vector2.new(.5, 0)
+        pill.Position = UDim2.new(.5, 0, 1, 14)
+        corner(pill, 14)
+        stroke(pill, Color3.fromRGB(255, 205, 90), 1.5, .1)
+        local text = Instance.new("TextLabel")
+        text.BackgroundTransparency = 1
+        text.Size = UDim2.fromScale(1, 1)
+        text.Font = Enum.Font.GothamBold
+        text.TextSize = 13
+        text.TextColor3 = Color3.fromRGB(255, 236, 190)
+        text.ZIndex = 21
+        text.Text = countdownText()
+        text.Parent = pill
+
+        local step, blinkTime, clockTime = 0, 0, 0
+        local _, lastYear = countdownText()
+        NY.connection = RunService.RenderStepped:Connect(function(dt)
+            if not screenGui.Enabled or not window.Visible then return end
+            dt = math.min(dt, .1)
+            blinkTime = blinkTime + dt
+            if blinkTime >= .3 then
+                blinkTime, step = 0, step + 1
+                blink(step)
+                local tall = window.AbsoluteSize.Y > 120   -- hide the side garlands when the menu is minimized
+                NY.left.Visible, NY.right.Visible = tall, tall
+                layer.Visible = tall
+            end
+            clockTime = clockTime + dt
+            if clockTime >= .5 then
+                clockTime = 0
+                local value, year = countdownText()
+                text.Text = value
+                if year ~= lastYear then   -- midnight has just passed
+                    lastYear = year
+                    NY.fireworks()
+                end
+            end
+        end)
+        table.insert(scriptConnections, NY.connection)
+    end
+
+    local function applyColors(c)
+        setWindowBackground(c.windowBg)
+        setPanel(c.panel)
+        setPanel2(c.panel2)
+        setScrollbarColor(c.scrollbar)
+        setTextColor(c.text)
+        ui.savedAccentColor = c.accent
+        if not ui.rainbow then setAccent(c.accent) end
+    end
+
+    NY.set = function(on)
+        on = on == true
+        if on == NY.on then return end   -- the toggle reports "false" while the page is being built
+        NY.on = on
+        if on then
+            NY.before = {
+                windowBg = COLORS.windowBg, panel = COLORS.panel, panel2 = COLORS.panel2,
+                scrollbar = COLORS.scrollbar, text = COLORS.text,
+                accent = ui.savedAccentColor or COLORS.accent,
+            }
+            applyColors({
+                windowBg = Color3.fromRGB(8, 14, 30), panel = Color3.fromRGB(12, 22, 42),
+                panel2 = Color3.fromRGB(58, 12, 24), scrollbar = Color3.fromRGB(220, 175, 80),
+                text = Color3.fromRGB(232, 240, 255), accent = Color3.fromRGB(214, 40, 58),
+            })
+            build()
+            AddLog("🎄 Happy New Year!", COLORS.accent)
+        else
+            if NY.connection then NY.connection:Disconnect(); NY.connection = nil end
+            if NY.root then NY.root:Destroy() end
+            NY.root, NY.layer, NY.bulbs = nil, nil, nil
+            if NY.before then
+                applyColors(NY.before)
+            end
+        end
+    end
+end)()
+
 -- ===================== TAB CONTENT =====================
 local TAB_CONTENT = {
     Themes = {
-        {"section", "Оформление интерфейса"},
-        {"button", "Пузырьковое оформление", function() setBubbles(true) end},
-        {"button", "Сплошное оформление", function() setBubbles(false) end},
-        {"section", "Снег: нажми на него на меню, чтобы он осыпался"},
-        {"button", "Показать снег на меню", function() setMenuSnow(true) end},
-        {"button", "Скрыть снег на меню", function() setMenuSnow(false) end},
+        {"section", "New Year"},
+        {"toggle", "New Year Theme", function(v) Nav.ny.set(v) end},
+        {"button", "Launch Fireworks", function() Nav.ny.fireworks() end},
+
+        {"section", "New Year"},
+        {"toggle", "New Year Theme", function(v) Nav.ny.set(v) end},
+        {"button", "Launch Fireworks", function() Nav.ny.fireworks() end},
+
+        {"section", "Interface Style"},
+        {"button", "Bubble Theme", function() setBubbles(true) end},
+        {"button", "Solid Theme", function() setBubbles(false) end},
         
-        {"section", "Цвета"},
-        {"colorpicker", "Акцентный цвет (кнопки и другое)", COLORS.accent, function(c)
+        {"section", "Colors"},
+        {"colorpicker", "Accent Color (Buttons, etc.)", COLORS.accent, function(c)
             ui.savedAccentColor = c
             if not ui.rainbow then setAccent(c) end
         end},
-        {"colorpicker", "Общий цвет текста", COLORS.text, function(c) setTextColor(c) end},
-        {"colorpicker", "Фон окна", COLORS.windowBg, function(c) setWindowBackground(c) end},
-        {"colorpicker", "Цвет панели", COLORS.panel, function(c) setPanel(c) end},
-        {"colorpicker", "Цвет второй панели", COLORS.panel2, function(c) setPanel2(c) end},
-        {"colorpicker", "Цвет полосы прокрутки", COLORS.scrollbar, function(c) setScrollbarColor(c) end},
+        {"colorpicker", "Text Color (Global)", COLORS.text, function(c) setTextColor(c) end},
+        {"colorpicker", "Window Background", COLORS.windowBg, function(c) setWindowBackground(c) end},
+        {"colorpicker", "Panel Color", COLORS.panel, function(c) setPanel(c) end},
+        {"colorpicker", "Panel2 Color", COLORS.panel2, function(c) setPanel2(c) end},
+        {"colorpicker", "Scrollbar Color", COLORS.scrollbar, function(c) setScrollbarColor(c) end},
 
-        {"section", "Радужный режим"},
-        {"toggle", "Радужный акцент (заголовок, кнопки и другое)", function(v)
+        {"section", "Rainbow Mode"},
+        {"toggle", "Rainbow Accent (title, buttons, etc.)", function(v)
             ui.rainbow = v
             if not v then
                 setAccent(ui.savedAccentColor or COLORS.accent)
             end
         end},
-        {"slider", "Скорость смены цветов", 40, 0.4, function(a) ui.rainbowSpeed = a * 2.0 end},
+        {"slider", "Rainbow Speed", 40, 0.4, function(a) ui.rainbowSpeed = a * 2.0 end},
 
-        {"section", "Прозрачность"},
-        {"slider", "Фон окна", 0, 0, function(a) setWindowTransparency(a) end},
-        {"slider", "Верхняя панель", 0, 0, function(a) setPanel2Transparency(a) end},
-        {"slider", "Боковая панель", 0, 0, function(a) setPanelTransparency(a) end},
+        {"section", "Transparency"},
+        {"slider", "Window BG", 0, 0, function(a) setWindowTransparency(a) end},
+        {"slider", "TopBar", 0, 0, function(a) setPanel2Transparency(a) end},
+        {"slider", "Side Panel", 0, 0, function(a) setPanelTransparency(a) end},
         
-        {"section", "Размер вкладок"},
-        {"slider", "Размер верхних вкладок", 50, 0.5, function(a) updateTextSize("TopTabs", math.floor(8 + a * 16)) end},
-        {"slider", "Размер боковых вкладок", 50, 0.5, function(a) updateTextSize("SideTabs", math.floor(8 + a * 16)) end},
+        {"section", "Tab Size"},
+        {"slider", "Top Tabs Size", 50, 0.5, function(a) updateTextSize("TopTabs", math.floor(8 + a * 16)) end},
+        {"slider", "Side Tabs Size", 50, 0.5, function(a) updateTextSize("SideTabs", math.floor(8 + a * 16)) end},
         
-        {"section", "Размер элементов"},
-        {"slider", "Размер кнопок копирования и сохранения", 50, 0.5, function(a) updateTextSize("ActionButtons", math.floor(9 + a * 14)) end},
-        {"slider", "Размер обычных кнопок", 50, 0.5, function(a) updateTextSize("Buttons", math.floor(9 + a * 16)) end},
-        {"slider", "Размер текста ползунков", 50, 0.5, function(a) updateTextSize("Sliders", math.floor(9 + a * 16)) end},
-        {"slider", "Размер полей ввода", 50, 0.5, function(a) updateTextSize("Inputs", math.floor(8 + a * 14)) end},
-        {"slider", "Размер текста палитры", 50, 0.5, function(a) updateTextSize("Palettes", math.floor(8 + a * 14)) end},
-        {"slider", "Размер остального текста", 50, 0.5, function(a) updateTextSize("Labels", math.floor(9 + a * 16)) end},
+        {"section", "Element Size"},
+        {"slider", "Copy / Save Buttons Size", 50, 0.5, function(a) updateTextSize("ActionButtons", math.floor(9 + a * 14)) end},
+        {"slider", "Regular Buttons Size", 50, 0.5, function(a) updateTextSize("Buttons", math.floor(9 + a * 16)) end},
+        {"slider", "Slider Text Size", 50, 0.5, function(a) updateTextSize("Sliders", math.floor(9 + a * 16)) end},
+        {"slider", "Input Fields Size", 50, 0.5, function(a) updateTextSize("Inputs", math.floor(8 + a * 14)) end},
+        {"slider", "Palette Text Size", 50, 0.5, function(a) updateTextSize("Palettes", math.floor(8 + a * 14)) end},
+        {"slider", "Other Text Size", 50, 0.5, function(a) updateTextSize("Labels", math.floor(9 + a * 16)) end},
     },
 
 }
@@ -1799,10 +2107,6 @@ end
 
 for _,name in ipairs(SIDE_TABS) do
     if Nav.tabPages[name] then buildPage(Nav.tabPages[name],TAB_CONTENT[name] or {},name) end
-end
-
-if Nav.rightTabPgs["Themes"] then
-    buildPage(Nav.rightTabPgs["Themes"], TAB_CONTENT["Themes"] or {}, "Themes")
 end
 
 if Nav.topTabBtns[1] then selectTop(Nav.topTabBtns[1].button,Nav.topTabBtns[1].name) end
@@ -2895,6 +3199,12 @@ local function makeSideTabAPI(page, sideName)
         curSection   = prevSection
     end
 
+    -- builds the whole Themes content on this page
+    function api:AddThemes()
+        withPage(function() buildPage(page, TAB_CONTENT.Themes, sideName) end)
+        return self
+    end
+
     function api:AddSection(txt)
         withPage(function() addSection(txt, sideName) end)
         return self
@@ -2975,21 +3285,15 @@ local function makeSideTabAPI(page, sideName)
         subApis = {}
 
         local host = page   -- исходная страница: её Visible показывает, открыта ли вся вкладка
-        -- один ряд с прокруткой, как у верхних вкладок (Info, Settings, History...)
-        local bar = Instance.new("ScrollingFrame", RS.pane)
+        local bar = Instance.new("Frame", RS.pane)
         bar.Name = sideName.."SubTabBar"
-        bar.Position = UDim2.fromOffset(5, 54)          -- под строкой поиска
-        bar.Size = UDim2.new(1, -10, 0, 28)
+        bar.Position = UDim2.fromOffset(5, 54)          -- под строкой поиска (y = 29 занимает второй модуль)
+        -- все кнопки в один ряд: ширина делится поровну между вкладками
+        local perRow = #names
+        local barH = math.ceil(#names / perRow) * 26 - 4
+        local top = 54 + barH + 4                       -- отсюда начинаются страницы
+        bar.Size = UDim2.new(1, -10, 0, barH)
         bar.BackgroundTransparency = 1
-        bar.BorderSizePixel = 0
-        bar.ScrollingDirection = Enum.ScrollingDirection.X
-        bar.ScrollBarThickness = 3; Track.Scrollbar(bar)
-        bar.CanvasSize = UDim2.fromOffset(0, 0)
-        bar.AutomaticCanvasSize = Enum.AutomaticSize.X
-        local barList = Instance.new("UIListLayout", bar)
-        barList.FillDirection = Enum.FillDirection.Horizontal
-        barList.Padding = UDim.new(0, 4); barList.SortOrder = Enum.SortOrder.LayoutOrder
-        local top = 86                                  -- отсюда начинаются страницы
         bar.ZIndex = 2
         bar.Visible = host.Visible
 
@@ -3009,13 +3313,14 @@ local function makeSideTabAPI(page, sideName)
 
         for i, name in ipairs(names) do
             local btn = label(bar, "TextButton", {
-                Size = UDim2.fromOffset(58, 24), LayoutOrder = i,
+                Position = UDim2.new(((i-1) % perRow) / perRow, 2, 0, math.floor((i-1) / perRow) * 26),
+                Size = UDim2.new(1 / perRow, -4, 0, 22),
                 BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(8,8,9),
                 Text = "", AutoButtonColor = false, Category = "Buttons",
             })
             corner(btn, 3); stroke(btn, COLORS.lineLight, 1, .25); bindCursorHover(btn)
             local text = label(btn, "TextLabel", {
-                Size = UDim2.new(1,0,1,0), Text = name, TextSize = 10, Font = FONTS.bold,
+                Size = UDim2.new(1,0,1,0), Text = name, TextSize = TSIZES.tab, Font = FONTS.bold,
                 TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd,
                 Category = "TopTabs",
             })
