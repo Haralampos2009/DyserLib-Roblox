@@ -1223,22 +1223,23 @@
     end
 
 
-    -- ── What the fifth module gets (together with everything the third module put into ctx) ──
+    -- ── Public context created by the Fourth module ──
     ctx.Radar, ctx.Compass = Radar, Compass
     ctx.StatsWindow, ctx.PlayerWindow = StatsWindow, PlayerWindow
-    ctx.Overlay = OVERLAY                        -- parent for your own ScreenGuis (above the game)
-    ctx.Tabs = { Main = Main, Misc = Misc }      -- ctx.Tabs.Main:AddSideTab("...")
+    ctx.Overlay = OVERLAY
+    ctx.Tabs = { Main = Main, Misc = Misc }
 end
 
--- ── Entry point for the fifth module ───────────────────────────────────
+-- ── Fourth Module Entry Point ──
 local Fourth = {}
-function Fourth.start(buildFifth)
-    Third.start(function(ctx)   -- runs now and again after every factory reset
+
+function Fourth.start()
+    Third.start(function(ctx) -- runs now and again after every factory reset
         buildFourth(ctx)
-        if buildFifth then
-            local ok, problem = pcall(buildFifth, ctx)
-            if not ok then warn("[Dyser] The fifth module could not be built: " .. tostring(problem)) end
-        end
     end)
 end
+
+-- Start the complete four-module menu automatically.
+Fourth.start()
+
 return Fourth
