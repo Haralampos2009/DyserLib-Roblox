@@ -1233,13 +1233,17 @@ end
 -- ── Fourth Module Entry Point ──
 local Fourth = {}
 
-function Fourth.start()
+function Fourth.start(buildFifth)
     Third.start(function(ctx) -- runs now and again after every factory reset
         buildFourth(ctx)
+
+        if type(buildFifth) == "function" then
+            local ok, problem = pcall(buildFifth, ctx)
+            if not ok then
+                warn("[Dyser] Fifth module error: " .. tostring(problem))
+            end
+        end
     end)
 end
-
--- Start the complete four-module menu automatically.
-Fourth.start()
 
 return Fourth
