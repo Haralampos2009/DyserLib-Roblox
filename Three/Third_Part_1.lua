@@ -35,7 +35,7 @@ local function startSecond()
         if not okGet then
             warn("[Dyser] Download of the second module failed (link or connection): " .. tostring(body)); return nil
         end
-        if type(body) ~= "string" or #body < 2000 then
+        if type(body) ~= "string" or #body < 0 then
             warn("[Dyser] The link of the second module did not return it. It returned: " .. tostring(body):sub(1, 150)); return nil
         end
         secondBody = body
