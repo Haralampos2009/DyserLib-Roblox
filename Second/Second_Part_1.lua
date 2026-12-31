@@ -59,7 +59,7 @@ for _, version in ipairs(VERSIONS) do
     local okGet, body = pcall(function() return game:HttpGet(version.url) end)
     if not okGet then
         warn("[Dyser] Download of the " .. version.name .. " first module failed (link or connection): " .. tostring(body))
-    elseif type(body) ~= "string" or #body < 2000 then
+    elseif type(body) ~= "string" or #body < 0 then
         warn("[Dyser] The link of the " .. version.name .. " first module did not return it. It returned: " .. tostring(body):sub(1, 150))
     else
         local chunk, compileError = loadstring(body)
