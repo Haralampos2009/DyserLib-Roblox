@@ -29,26 +29,54 @@ local function warn(...) if verbose() then rawWarn(...) end end
 local THIRD_URL = "https://raw.githubusercontent.com/Haralampos2009/DyserLib-Roblox/main/Three/Third.lua"
 
 -- ── 1. Load the third module ───────────────────────────────────────────
--- Every step is checked on its own (the messages appear in the console when Console Output is on).
+-- Bootstrap errors are sent directly to the console because the menu's own
+-- Console Output setting is not available until the modules have loaded.
+local function bootstrapWarn(message)
+    rawWarn(message)
+end
+
 if type(loadstring) ~= "function" then
-    warn("[Dyser] loadstring is not available here. Run this script in an executor, or enable LoadStringEnabled.")
+    bootstrapWarn("[Dyser] loadstring is unavailable in this environment.")
     return
 end
-local okGet, body = pcall(function() return game:HttpGet(THIRD_URL) end)
+
+local okGet, body = pcall(function()
+    return game:HttpGet(THIRD_URL)
+end)
+
 if not okGet then
-    warn("[Dyser] Download of the third module failed (link or connection): " .. tostring(body)); return
+    bootstrapWarn("[Dyser] Download of the third module failed: " .. tostring(body))
+    return
 end
-if type(body) ~= "string" or #body < 2000 then
-    warn("[Dyser] The link of the third module did not return it. It returned: " .. tostring(body):sub(1, 150)); return
+
+-- Third.lua is itself a small loader, so do not require it to be 2000+ bytes.
+if type(body) ~= "string" or #body == 0 then
+    bootstrapWarn("[Dyser] The third-module URL returned an empty or invalid response.")
+    return
 end
+
+if body:find("404: Not Found", 1, true) or body:find("<!DOCTYPE html", 1, true) then
+    bootstrapWarn("[Dyser] The third-module URL returned an error page instead of Lua code.")
+    return
+end
+
 local chunk, compileError = loadstring(body)
 if not chunk then
-    warn("[Dyser] The third module has an error and cannot start: " .. tostring(compileError)); return
+    bootstrapWarn("[Dyser] The third module has a compilation error: " .. tostring(compileError))
+    return
 end
+
 local okRun, Third = pcall(chunk)
-if not okRun or type(Third) ~= "table" or type(Third.start) ~= "function" then
-    warn("[Dyser] The third module did not start correctly: " .. tostring(Third)); return
+if not okRun then
+    bootstrapWarn("[Dyser] The third module failed while running: " .. tostring(Third))
+    return
 end
+
+if type(Third) ~= "table" or type(Third.start) ~= "function" then
+    bootstrapWarn("[Dyser] Third.lua did not return a module with a start function.")
+    return
+end
+
 print("[Dyser] Third module loaded (" .. #body .. " bytes).")
 
 -- ── 2. Build the tabs and the radar ────────────────────────────────────
