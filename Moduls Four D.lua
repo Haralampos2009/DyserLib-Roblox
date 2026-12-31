@@ -1496,102 +1496,262 @@ local function buildFourth(ctx)
                 end)
             end)
 
-            local function positionPanel()
-                if not panel.Parent then return end
-                local camera = workspace.CurrentCamera
-                local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
-                local w, h, margin = math.min(350, viewport.X - 16), 260, 8
-                local positions = {
-                    UDim2.fromOffset(margin, margin),
-                    UDim2.new(1, -margin, 0, margin),
-                    UDim2.new(0, margin, 1, -margin),
-                    UDim2.new(1, -margin, 1, -margin),
-                }
-                local anchors = {
-                    Vector2.new(0, 0), Vector2.new(1, 0),
-                    Vector2.new(0, 1), Vector2.new(1, 1),
-                }
-                panel.Size = UDim2.fromOffset(w, minimized and 28 or math.min(h, viewport.Y - 16))
-                panel.AnchorPoint = anchors[cornerIndex]
-                panel.Position = positions[cornerIndex]
-            end
+            -- ── Window behaviour: menu colors, smooth drag with drop zones, stretching the height ──
+            -- (in its own function so it does not use up the local registers of the block above)
+            local positionPanel, syncVisible, setWithMenu, stopWindow
+            ;(function()
+                local RunService = game:GetService("RunService")
+                local TweenService = game:GetService("TweenService")
+                local MARGIN, TOP, MIN_H, HEAD = 8, 58, 220, 28   -- TOP keeps clear of Roblox's own top bar
+                local chatHeight, withMenu = 260, true
+                local drag, resize, lastLook = nil, nil, nil
+                local connections = {}
+                local function connect(signal, fn) table.insert(connections, signal:Connect(fn)) end
 
-            -- Smart panel behavior: drag from the title bar, snap to the nearest screen corner,
-            -- and minimize to a compact title strip without closing the chat.
-            local dragging, dragStart, dragOrigin = false, nil, nil
-            local dragInputConnection, dragMoveConnection, dragEndConnection
-            local function snapPanel()
-                local camera = workspace.CurrentCamera
-                local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
-                local center = panel.AbsolutePosition + panel.AbsoluteSize / 2
-                local right = center.X >= viewport.X / 2
-                local bottom = center.Y >= viewport.Y / 2
-                cornerIndex = bottom and (right and 4 or 3) or (right and 2 or 1)
-                positionPanel()
-            end
-            local headerBeginConnection = header.InputBegan:Connect(function(inputObject)
-                if inputObject.UserInputType == Enum.UserInputType.MouseButton1 or inputObject.UserInputType == Enum.UserInputType.Touch then
-                    dragging = true
-                    dragStart = inputObject.Position
-                    dragOrigin = panel.Position
+                local function viewport()
+                    local v = chatGui.AbsoluteSize
+                    return (v.X > 0 and v.Y > 0) and v or Vector2.new(1280, 720)
                 end
-            end)
-            local globalMoveConnection = UserInputService.InputChanged:Connect(function(inputObject)
-                if dragging and (inputObject.UserInputType == Enum.UserInputType.MouseMovement or inputObject.UserInputType == Enum.UserInputType.Touch) then
-                    local delta = inputObject.Position - dragStart
+                local function width() return math.min(350, viewport().X - 16) end
+                local function height() return math.clamp(chatHeight, MIN_H, math.max(MIN_H, viewport().Y - TOP - MARGIN)) end
+                local function shownHeight() return minimized and HEAD or height() end
+                -- top-left point of the panel in corner 1..4
+                local function cornerPoint(i)
+                    local v, w, h = viewport(), width(), shownHeight()
+                    local x = (i == 1 or i == 3) and MARGIN or (v.X - w - MARGIN)
+                    local y = (i <= 2) and TOP or (v.Y - h - MARGIN)
+                    return Vector2.new(x, y)
+                end
+                local anchors = { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) }
+                local function place(i)   -- anchored to its corner, so minimizing keeps it there
+                    local a, p = anchors[i], cornerPoint(i)
+                    panel.AnchorPoint = a
+                    panel.Position = UDim2.fromOffset(p.X + a.X * width(), p.Y + a.Y * shownHeight())
+                end
+                positionPanel = function()
+                    if not panel.Parent or drag then return end
+                    panel.Size = UDim2.fromOffset(width(), shownHeight())
+                    place(cornerIndex)
+                end
+
+                -- ── the 4 places the window can be dropped into (shown while dragging) ──
+                local zones = {}
+                for i, name in ipairs({ "Top Left", "Top Right", "Bottom Left", "Bottom Right" }) do
+                    local zone = Instance.new("TextLabel")
+                    zone.Name = "DropZone" .. i
+                    zone.Visible = false
+                    zone.BorderSizePixel = 0
+                    zone.BackgroundTransparency = 0.85
+                    zone.Font = Enum.Font.GothamBold
+                    zone.TextSize = 13
+                    zone.Text = name
+                    zone.ZIndex = 700
+                    zone.Parent = chatGui
+                    Instance.new("UICorner", zone).CornerRadius = UDim.new(0, 8)
+                    local edge = Instance.new("UIStroke", zone)
+                    edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+                    zones[i] = { frame = zone, edge = edge }
+                end
+                local function nearestCorner(point)
+                    local best, bestDistance = 1, math.huge
+                    for i = 1, 4 do
+                        local d = (cornerPoint(i) - point).Magnitude
+                        if d < bestDistance then best, bestDistance = i, d end
+                    end
+                    return best
+                end
+                local function showZones(active)   -- active = highlighted corner, nil = hide all
+                    for i, z in ipairs(zones) do
+                        z.frame.Visible = active ~= nil
+                        if active then
+                            local p, chosen = cornerPoint(i), i == active
+                            z.frame.Position = UDim2.fromOffset(p.X, p.Y)
+                            z.frame.Size = UDim2.fromOffset(width(), shownHeight())
+                            z.frame.BackgroundColor3 = COLORS.accent
+                            z.frame.TextColor3 = COLORS.accent
+                            z.frame.BackgroundTransparency = chosen and 0.65 or 0.9
+                            z.edge.Color = COLORS.accent
+                            z.edge.Thickness = chosen and 2.5 or 1
+                            z.edge.Transparency = chosen and 0 or 0.5
+                        end
+                    end
+                end
+
+                -- ── grips: the top edge stretches the window up, the bottom edge stretches it down ──
+                local function makeGrip(name, atTop)
+                    local grip = Instance.new("TextButton")
+                    grip.Name = name
+                    grip.Text = ""
+                    grip.AutoButtonColor = false
+                    grip.BackgroundTransparency = 1
+                    grip.AnchorPoint = Vector2.new(0.5, 0.5)
+                    grip.Position = UDim2.new(0.5, 0, atTop and 0 or 1, 0)
+                    grip.Size = UDim2.new(1, -40, 0, 10)
+                    grip.ZIndex = 830
+                    grip.Parent = panel
+                    local mark = Instance.new("Frame", grip)
+                    mark.Name = "Mark"
+                    mark.AnchorPoint = Vector2.new(0.5, 0.5)
+                    mark.Position = UDim2.fromScale(0.5, 0.5)
+                    mark.Size = UDim2.fromOffset(46, 4)
+                    mark.BorderSizePixel = 0
+                    mark.ZIndex = 831
+                    Instance.new("UICorner", mark).CornerRadius = UDim.new(1, 0)
+                    connect(grip.InputBegan, function(i)
+                        if minimized or drag then return end
+                        if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+                        local top = panel.AbsolutePosition.Y - chatGui.AbsolutePosition.Y
+                        local x = panel.AbsolutePosition.X - chatGui.AbsolutePosition.X
+                        resize = { input = i, start = i.Position.Y, h = height(), top = top, atTop = atTop }
+                        panel.AnchorPoint = Vector2.new(0, 0)
+                        panel.Position = UDim2.fromOffset(x, top)
+                    end)
+                    return mark
+                end
+                local topMark, bottomMark = makeGrip("GripTop", true), makeGrip("GripBottom", false)
+
+                -- ── input ──
+                connect(header.InputBegan, function(i)
+                    if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+                    if resize then return end
+                    local from = panel.AbsolutePosition - chatGui.AbsolutePosition
                     panel.AnchorPoint = Vector2.new(0, 0)
-                    panel.Position = UDim2.fromOffset(
-                        math.clamp(dragOrigin.X.Offset + delta.X, 0, math.max(0, (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1280) - panel.AbsoluteSize.X)),
-                        math.clamp(dragOrigin.Y.Offset + delta.Y, 0, math.max(0, (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.Y or 720) - panel.AbsoluteSize.Y))
-                    )
+                    panel.Position = UDim2.fromOffset(from.X, from.Y)
+                    drag = { input = i, start = i.Position, from = from, target = from, now = from }
+                    showZones(nearestCorner(from))
+                end)
+                connect(UserInputService.InputChanged, function(i)
+                    local moved = i.UserInputType == Enum.UserInputType.MouseMovement
+                    if drag and (moved or i == drag.input) then
+                        local v, d = viewport(), i.Position - drag.start
+                        drag.target = Vector2.new(
+                            math.clamp(drag.from.X + d.X, 0, math.max(0, v.X - width())),
+                            math.clamp(drag.from.Y + d.Y, 0, math.max(0, v.Y - shownHeight())))
+                    elseif resize and (moved or i == resize.input) then
+                        local dy, v = i.Position.Y - resize.start, viewport()
+                        if resize.atTop then   -- the bottom edge stays where it is
+                            local bottom = resize.top + resize.h
+                            chatHeight = math.clamp(resize.h - dy, MIN_H, math.max(MIN_H, bottom - MARGIN))
+                            panel.Position = UDim2.fromOffset(panel.Position.X.Offset, bottom - chatHeight)
+                        else
+                            chatHeight = math.clamp(resize.h + dy, MIN_H, math.max(MIN_H, v.Y - resize.top - MARGIN))
+                        end
+                        panel.Size = UDim2.fromOffset(width(), chatHeight)
+                    end
+                end)
+                connect(UserInputService.InputEnded, function(i)
+                    local mouse = i.UserInputType == Enum.UserInputType.MouseButton1
+                    if drag and (mouse or i == drag.input) then
+                        cornerIndex = nearestCorner(drag.target)
+                        drag = nil
+                        showZones(nil)
+                        local goal = cornerPoint(cornerIndex)
+                        local tween = TweenService:Create(panel, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                            { Position = UDim2.fromOffset(goal.X, goal.Y) })
+                        tween.Completed:Connect(function(state)
+                            if state == Enum.PlaybackState.Completed and not drag and not resize then place(cornerIndex) end
+                        end)
+                        tween:Play()
+                    elseif resize and (mouse or i == resize.input) then
+                        resize = nil
+                        positionPanel()
+                    end
+                end)
+
+                -- ── colors of the menu ──
+                -- Every part of the chat takes the menu's colors, including new message rows; rainbow mode too.
+                local function hex(c) return c:ToHex() end
+                local function paint()
+                    local accent, text, muted = COLORS.accent, COLORS.text, COLORS.muted
+                    panel.BackgroundColor3 = COLORS.windowBg
+                    panelStroke.Color, panelGlow.Color, composeStroke.Color, emojiPickerStroke.Color = accent, accent, accent, accent
+                    header.BackgroundColor3, header.TextColor3, headerLine.BackgroundColor3 = COLORS.panel2, accent, accent
+                    compose.BackgroundColor3, emojiPicker.BackgroundColor3 = COLORS.panel, COLORS.panel
+                    list.ScrollBarImageColor3 = accent
+                    input.TextColor3, targetInput.TextColor3 = text, text
+                    targetInput.BackgroundColor3 = COLORS.panel2
+                    send.BackgroundColor3 = accent
+                    emojiButton.BackgroundColor3, emojiButton.TextColor3 = COLORS.panel2, accent
+                    minimizeButton.BackgroundColor3, minimizeButton.TextColor3 = COLORS.panel, text
+                    topMark.BackgroundColor3, bottomMark.BackgroundColor3 = accent, accent
+                    for name, button in pairs(tabButtons) do
+                        local active = name == selectedMode
+                        button.BackgroundColor3 = active and accent or COLORS.panel2
+                        button.TextColor3 = active and Color3.fromRGB(8, 13, 10) or muted
+                    end
+                    for _, choice in ipairs(emojiPicker:GetChildren()) do
+                        if choice:IsA("TextButton") then choice.BackgroundColor3 = COLORS.panel2 end
+                    end
+                    for _, row in ipairs(list:GetChildren()) do
+                        if row:IsA("Frame") then
+                            row.BackgroundColor3 = COLORS.panel2
+                            for _, part in ipairs(row:GetChildren()) do
+                                if part:IsA("UIStroke") then part.Color = accent
+                                elseif part.Name == "CopyMessage" then part.BackgroundColor3, part.TextColor3 = COLORS.panel, accent
+                                elseif part.Name == "MessageOptions" then part.BackgroundColor3, part.TextColor3 = COLORS.panel, text
+                                end
+                            end
+                        end
+                    end
                 end
-            end)
-            local globalEndConnection = UserInputService.InputEnded:Connect(function(inputObject)
-                if dragging and (inputObject.UserInputType == Enum.UserInputType.MouseButton1 or inputObject.UserInputType == Enum.UserInputType.Touch) then
-                    dragging = false
-                    snapPanel()
+
+                syncVisible = function()
+                    panel.Visible = enabled and (not withMenu or screen.Enabled)
+                    if not panel.Visible then drag, resize = nil, nil; showZones(nil) end
                 end
-            end)
+                setWithMenu = function(on) withMenu = on; syncVisible(); positionPanel() end
+                connect(screen:GetPropertyChangedSignal("Enabled"), function() syncVisible(); positionPanel() end)
+                connect(chatGui:GetPropertyChangedSignal("AbsoluteSize"), function() positionPanel() end)
+                connect(list.ChildAdded, function() lastLook = nil end)   -- paint new rows
+
+                connect(RunService.RenderStepped, function(dt)
+                    if not panel.Visible then return end
+                    if drag then
+                        drag.now = drag.now:Lerp(drag.target, 1 - math.exp(-dt * 16))
+                        panel.Position = UDim2.fromOffset(drag.now.X, drag.now.Y)
+                        showZones(nearestCorner(drag.target))
+                    end
+                    topMark.Parent.Visible, bottomMark.Parent.Visible = not minimized, not minimized
+                    local look = hex(COLORS.accent) .. hex(COLORS.windowBg) .. hex(COLORS.panel) .. hex(COLORS.panel2)
+                        .. hex(COLORS.text) .. selectedMode
+                    if look ~= lastLook then lastLook = look; paint() end
+                end)
+
+                stopWindow = function()
+                    for _, c in ipairs(connections) do c:Disconnect() end
+                    table.clear(connections)
+                end
+            end)()
+
             minimizeButton.MouseButton1Click:Connect(function()
                 minimized = not minimized
-                if minimized then
-                    savedPanelSize = panel.Size
-                    list.Visible = false
-                    tabHolder.Visible = false
-                    targetInput.Visible = false
-                    compose.Visible = false
-                    emojiPicker.Visible = false
-                    panel.Size = UDim2.new(savedPanelSize.X.Scale, savedPanelSize.X.Offset, 0, 28)
-                    minimizeButton.Text = "+"
-                else
-                    panel.Size = savedPanelSize
-                    list.Visible = true
-                    tabHolder.Visible = true
-                    targetInput.Visible = selectedMode == "Whisper"
-                    compose.Visible = true
-                    minimizeButton.Text = "—"
-                end
+                list.Visible = not minimized
+                tabHolder.Visible = not minimized
+                compose.Visible = not minimized
+                targetInput.Visible = not minimized and selectedMode == "Whisper"
+                if minimized then emojiPicker.Visible = false end
+                minimizeButton.Text = minimized and "+" or "—"
+                positionPanel()
             end)
 
             Settings:AddSection("Server Chat")
             Settings:AddToggle({ Text = "Show Server Chat Panel", Default = false, Callback = function(on)
                 enabled = on == true
-                panel.Visible = enabled
+                syncVisible()
                 if enabled then
                     positionPanel()
                     redraw()
                     if #history == 0 then addMessage("DYSERREALM", "Use HERE for this server, or GLOBAL to open Roblox’s official cross-server chat (when available).", true, "INFO") end
                 end
             end })
+            Settings:AddToggle({ Text = "Hide Chat With Menu", Default = true, Callback = function(on) setWithMenu(on == true) end })
             Settings:AddDropdown({ Text = "Chat Panel Position", Default = 4,
                 Options = { "Top Left", "Top Right", "Bottom Left", "Bottom Right" },
                 Callback = function(i) cornerIndex = math.clamp(tonumber(i) or 4, 1, 4); positionPanel() end })
 
             local function cleanupChat()
                 if messageConnection then messageConnection:Disconnect(); messageConnection = nil end
-                if headerBeginConnection then headerBeginConnection:Disconnect(); headerBeginConnection = nil end
-                if globalMoveConnection then globalMoveConnection:Disconnect(); globalMoveConnection = nil end
-                if globalEndConnection then globalEndConnection:Disconnect(); globalEndConnection = nil end
+                stopWindow()
                 if chatGui then chatGui:Destroy(); chatGui = nil end
             end
             screen.Destroying:Connect(cleanupChat)
